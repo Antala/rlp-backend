@@ -38,7 +38,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 
 | Page | operator | data-steward | privacy-officer | guardian |
 |---|---|---|---|---|
-| Overview: recordings and hours by text status, variety and scope; speakers; checks | yes | yes | yes | yes |
+| Overview: recordings and hours by text status, variety and scope; speakers; checks (guardians: rounded totals only) | yes | yes | yes | yes |
 | Devices: join code (QR), rejoin code, rename, revoke; uploads and last-seen day | yes | | | |
 | Withdrawals: each with its progress (server copies, snapshots destroyed, backups aged out) | | yes | yes | |
 | Withdraw a speaker by number | | | yes | |
@@ -46,9 +46,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Breach log | | | yes | |
 | Audit log | | yes | yes | |
 
-- **Rounded counts:** an admin whose only role is guardian sees every count on the Overview, totals included, rounded on its own to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0. Hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4; other roles see exact numbers.
-  - In the breakdowns by text status and by variety, which add up to the recordings total, a single hidden cell could be worked out by subtraction. So where exactly one cell is hidden, the next-smallest non-zero cell (the first of a tie) is shown as "hidden" too, and where that leaves no other non-zero cell, the recordings total and its hours are hidden as well.
-  - The breakdown by scope counts a recording under every scope its speaker allows, so its cells do not add up to the total, and only the counts from 1 to 4 are hidden there.
+- **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
 - **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated.
 - **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
 - **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.
