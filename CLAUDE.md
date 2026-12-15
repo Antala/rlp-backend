@@ -10,6 +10,8 @@ internal/wavtest     generated sine WAVs for tests
 internal/recordtest  made-up rows with random ids for tests
 internal/store       SQLite rows, ownership, withdrawal and tombstones
 internal/blob        audio and spoken consent by key
+internal/credential  enrolment codes and device tokens
+internal/api         the device API
 internal/reconcile   make the blob store match the rows
 docs/api.md          the device API contract
 ```

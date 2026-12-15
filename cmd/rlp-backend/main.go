@@ -2,21 +2,59 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
-const usage = `usage: rlp-backend <command>
+const usage = `usage: rlp-backend <command> [options]
 
-No commands yet.
+Commands:
+  serve                 run the device API
+  enrol --label LABEL   create a single-use enrolment and print its join text
+
+Environment:
+  RLP_DATA        directory holding rlp.sqlite and blobs/ (required)
+  RLP_PUBLIC_URL  the URL phones reach the server at (enrol)
+  RLP_LISTEN      address serve listens on (default localhost:8080)
 `
 
+// errUsage marks an error in how the command was called, which exits 2 with the usage.
+var errUsage = errors.New("usage")
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
-func run(arguments []string, output io.Writer) int {
-	fmt.Fprint(output, usage)
-	return 2
+func run(ctx context.Context, arguments []string, getenv func(string) string, output, errorOutput io.Writer) int {
+	err := dispatch(ctx, arguments, getenv, output, errorOutput)
+	if errors.Is(err, errUsage) {
+		fmt.Fprintf(errorOutput, "%v\n\n%s", err, usage)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintf(errorOutput, "rlp-backend: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func dispatch(ctx context.Context, arguments []string, getenv func(string) string, output, errorOutput io.Writer) error {
+	if len(arguments) == 0 {
+		return fmt.Errorf("%w: no command", errUsage)
+	}
+	switch arguments[0] {
+	case "serve":
+		return serve(ctx, arguments[1:], getenv, errorOutput)
+	case "enrol":
+		return enrol(ctx, arguments[1:], getenv, output)
+	default:
+		return fmt.Errorf("%w: unknown command %q", errUsage, arguments[0])
+	}
 }

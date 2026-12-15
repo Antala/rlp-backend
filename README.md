@@ -2,7 +2,23 @@
 
 Upload server for the [Refugee Language Project](../rlp-software). Phones running [rlp-app](../rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](../rlp-asr).
 
-TODO: the commands (`serve`, `enrol`, `withdraw`, `snapshot`, `backup`) and the admin dashboard are not built yet (issue Antala/rlp-software#23).
+TODO: the commands `withdraw` and `backup`, S3 storage and the admin dashboard are not built yet (issue Antala/rlp-software#23).
+
+## Run
+
+```sh
+export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
+go run ./cmd/rlp-backend serve                  # the device API on localhost:8080
+go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 hour, for one phone
+```
+
+| Variable | Meaning |
+|---|---|
+| `RLP_DATA` | Directory holding `rlp.sqlite` and `blobs/`. Required. |
+| `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. |
+| `RLP_LISTEN` | Address `serve` listens on; `localhost:8080` by default. |
+
+Label a device with something like "Phone 3", never a person's name.
 
 ## Device API
 
