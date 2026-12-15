@@ -144,7 +144,7 @@ type adminHandler func(http.ResponseWriter, *http.Request, store.Admin)
 // page admits a request from a signed-in admin holding one of allowed, sending anyone else to sign in.
 func (server *Server) page(allowed []Role, handler adminHandler) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
-		admin, err := server.signedIn(request)
+		session, err := server.signedIn(request)
 		if errors.Is(err, store.ErrUnauthorised) {
 			http.Redirect(response, request, "/admin/sign-in", http.StatusSeeOther)
 			return
@@ -153,11 +153,11 @@ func (server *Server) page(allowed []Role, handler adminHandler) http.HandlerFun
 			server.renderFailure(response)
 			return
 		}
-		if !holdsAny(admin.Roles, allowed) {
+		if !holdsAny(session.Roles, allowed) {
 			server.renderMessage(response, http.StatusForbidden, "Not allowed", "Your role does not include this page.")
 			return
 		}
-		handler(response, request, admin)
+		handler(response, request, session.Admin)
 	}
 }
 

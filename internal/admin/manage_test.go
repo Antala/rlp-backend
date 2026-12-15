@@ -12,11 +12,11 @@ import (
 
 func (f *fixture) adminOf(t *testing.T, session string) store.Admin {
 	t.Helper()
-	admin, err := f.rows.Session(t.Context(), credential.Hash(session), f.clock.Now(), sessionIdleLimit)
+	signedIn, err := f.rows.Session(t.Context(), credential.Hash(session), f.clock.Now(), sessionIdleLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return admin
+	return signedIn.Admin
 }
 
 func (f *fixture) expectLastAudit(t *testing.T, action, target string) {

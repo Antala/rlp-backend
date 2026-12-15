@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +102,7 @@ func TestSessionIsExtendedByUseAndEndsAfterTheIdleLimit(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
 	idle := 8 * time.Hour
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(idle)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(idle)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,7 +122,7 @@ func TestSessionIsExtendedByUseAndEndsAfterTheIdleLimit(t *testing.T) {
 func TestDeletedSessionIsUnauthorised(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,7 +145,7 @@ func givenSignedInAdmin(t *testing.T, store *Store, handle string, roles ...stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return admin
@@ -187,7 +189,7 @@ func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList
 	store := openStore(t)
 	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
 	staying := givenSignedInAdmin(t, store, "staying", "operator")
-	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,5 +295,104 @@ func TestSetAdminRolesRefusesToTakeARoleFromItsLastHolderUnlessAllowed(t *testin
 	}
 	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, true); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPasskeysAddedBeforeTheyHadNamesAreCalledFirstPasskey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range migrations[:8] {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		"PRAGMA user_version = 8",
+		"INSERT INTO admins (id, name, roles, user_handle, created_on, invited_on) VALUES (1, 'Made-up Admin', 'operator', x'01', '2026-12-01', '2026-12-01')",
+		"INSERT INTO passkeys (credential_id, admin_id, credential, created_on) VALUES (x'02', 1, '{}', '2026-12-01')",
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database.Close()
+
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	passkeys, err := store.Passkeys(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(passkeys, []Passkey{{Name: "first passkey", AddedOn: "2026-12-01"}}) {
+		t.Errorf("passkeys = %+v", passkeys)
+	}
+}
+
+func TestAddPasskeyGivesTheAdminAnotherNamedPasskey(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+
+	if err := store.AddPasskey(context.Background(), admin.ID, []byte("second id"), []byte(`{"id":"z"}`), "work laptop", now.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := store.AdminByUserHandle(context.Background(), []byte("handle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Credentials) != 2 || string(found.Credentials[1]) != `{"id":"z"}` {
+		t.Errorf("credentials = %q, want both passkeys", found.Credentials)
+	}
+	passkeys, err := store.Passkeys(context.Background(), admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Passkey{{Name: "first passkey", AddedOn: "2026-12-15"}, {Name: "work laptop", AddedOn: "2026-12-17"}}
+	if !slices.Equal(passkeys, want) {
+		t.Errorf("passkeys = %+v, want %+v", passkeys, want)
+	}
+}
+
+func TestAddPasskeyRefusesARemovedAdmin(t *testing.T) {
+	store := openStore(t)
+	givenSignedInAdmin(t, store, "staying", "operator")
+	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
+	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+		t.Fatal(err)
+	}
+
+	err := store.AddPasskey(context.Background(), leaving, []byte("second id"), []byte(`{}`), "work laptop", now)
+
+	expectError(t, err, ErrUnauthorised)
+	if passkeys, err := store.Passkeys(context.Background(), leaving); err != nil || len(passkeys) != 0 {
+		t.Errorf("passkeys = %+v (%v), want none", passkeys, err)
+	}
+}
+
+func TestSessionKnowsWhenItLastProvedAPasskey(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := store.Session(context.Background(), []byte("session"), now.Add(10*time.Minute), time.Hour)
+	if err != nil || !found.ProvedAt.Equal(now) {
+		t.Fatalf("proved at %v (%v), want %v", found.ProvedAt, err, now)
+	}
+	if err := store.ProveSession(context.Background(), []byte("session"), now.Add(20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err = store.Session(context.Background(), []byte("session"), now.Add(21*time.Minute), time.Hour)
+	if err != nil || !found.ProvedAt.Equal(now.Add(20*time.Minute)) {
+		t.Errorf("proved at %v (%v), want 20 minutes later", found.ProvedAt, err)
 	}
 }
