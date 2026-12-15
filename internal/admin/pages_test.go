@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -128,10 +129,13 @@ func TestOverviewShowsAggregatesAndNoRecordingText(t *testing.T) {
 	expectNotContains(t, body, "A made-up", speaker.Speaker, checker.Speaker, recordings[0].ID, "Phone 1")
 }
 
-// givenVarieties stores, for each variety in order, a speaker with the scopes given and that many half-hour recordings.
-func givenVarieties(t *testing.T, f *fixture, varieties []varietyRecordings) {
+// givenVarieties stores, for each variety in order, a speaker with the scopes given and that many half-hour recordings,
+// and returns the device, the speakers and the first recording of each.
+func givenVarieties(t *testing.T, f *fixture, varieties []varietyRecordings) (store.DeviceID, []record.Speaker, []record.Recording) {
 	t.Helper()
 	device, _ := f.givenDevice(t, "Phone 1")
+	var speakers []record.Speaker
+	var firsts []record.Recording
 	for _, variety := range varieties {
 		speaker := recordtest.Speaker()
 		speaker.Variety = variety.name
@@ -139,12 +143,17 @@ func givenVarieties(t *testing.T, f *fixture, varieties []varietyRecordings) {
 			speaker.Scopes = variety.scopes
 		}
 		f.givenSpeaker(t, device, speaker)
-		for range variety.recordings {
+		speakers = append(speakers, speaker)
+		for index := range variety.recordings {
 			recording := recordtest.Recording(speaker.Speaker)
 			recording.DurationSeconds = 1800
 			f.givenRecording(t, device, recording)
+			if index == 0 {
+				firsts = append(firsts, recording)
+			}
 		}
 	}
+	return device, speakers, firsts
 }
 
 type varietyRecordings struct {
@@ -156,24 +165,31 @@ type varietyRecordings struct {
 // guardianVarieties seeds speakers 3, recordings 23 (11.5 hours), kyu 8 (4 hours), eky 13 (6.5 hours), abc 2 (1 hour), and training and share 21 (10.5 hours) each.
 var guardianVarieties = []varietyRecordings{{"kyu", 8, nil}, {"eky", 13, nil}, {"abc", 2, []string{"phrasebook"}}}
 
-func TestOverviewShowsAGuardianEveryCountRoundedToFiveAndHoursToTheHour(t *testing.T) {
+func TestOverviewShowsAGuardianOnlyTheTotalsRoundedToFiveAndHoursToTheHour(t *testing.T) {
 	f := newFixture(t)
-	givenVarieties(t, f, guardianVarieties)
+	device, speakers, recordings := givenVarieties(t, f, guardianVarieties)
+	validation := recordtest.Validation(recordings[0].ID, speakers[1].Speaker)
+	if _, err := f.rows.PutValidation(context.Background(), device, validation); err != nil {
+		t.Fatal(err)
+	}
 
 	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
 
 	expectRow(t, body, "Speakers", "fewer than 5")
 	expectRow(t, body, "Withdrawn", "0")
 	expectRow(t, body, "Recordings", "25")
+	expectRow(t, body, "With audio received", "0")
 	expectRow(t, body, "Hours", "12")
-	expectRow(t, body, "transcribed", "25", "12")
-	expectRow(t, body, "kyu", "10", "4")
-	expectRow(t, body, "eky", "15", "7")
-	expectRow(t, body, "abc", "fewer than 5", "hidden")
-	expectRow(t, body, "phrasebook", "25", "12")
-	expectRow(t, body, "training", "20", "11")
-	expectRow(t, body, "share", "20", "11")
-	expectRow(t, body, "with a correction", "0")
+	expectRow(t, body, "Checks", "fewer than 5")
+	keys := regexp.MustCompile(`<th scope="row">([^<]*)</th>`).FindAllStringSubmatch(body, -1)
+	var shown []string
+	for _, key := range keys {
+		shown = append(shown, key[1])
+	}
+	if want := []string{"Speakers", "Withdrawn", "Recordings", "With audio received", "Hours", "Checks"}; !slices.Equal(shown, want) {
+		t.Errorf("rows %v; want only the totals %v", shown, want)
+	}
+	expectNotContains(t, body, "<caption>Recordings by", "kyu", "eky", "abc", "transcribed", "phrasebook", "training", "share", "with a correction")
 }
 
 func TestOverviewShowsAGuardianNoExactSmallOrUnroundedCount(t *testing.T) {

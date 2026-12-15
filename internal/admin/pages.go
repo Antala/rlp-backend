@@ -22,7 +22,7 @@ func (server *Server) overview(response http.ResponseWriter, request *http.Reque
 		server.renderFailure(response)
 		return
 	}
-	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: describeOverview(overview, countWriterFor(admin.Roles))})
+	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: overviewFor(admin.Roles, overview)})
 }
 
 func (server *Server) devices(response http.ResponseWriter, request *http.Request, admin store.Admin) {

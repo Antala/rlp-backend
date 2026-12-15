@@ -16,12 +16,13 @@ type shownCount struct {
 // countWriter writes a count and its hours as one admin may see them.
 type countWriter func(count int, seconds float64) shownCount
 
-// countWriterFor rounds every count for an admin who is only a guardian, as an exact or small count can point at a person.
-func countWriterFor(roles []string) countWriter {
+// overviewFor shows an admin who is only a guardian the totals alone, each rounded,
+// as an exact or small count, or a breakdown, can point at a person.
+func overviewFor(roles []string, overview store.Overview) overviewPage {
 	if holdsAny(roles, []Role{RoleOperator, RoleDataSteward, RolePrivacyOfficer}) {
-		return exactCount
+		return describeOverview(overview)
 	}
-	return roundedCount
+	return describeTotals(overview)
 }
 
 func exactCount(count int, seconds float64) shownCount {
@@ -52,31 +53,55 @@ type tallyTable struct {
 
 // overviewPage is the overview as one admin may see it.
 type overviewPage struct {
-	Speakers, Withdrawn, Recordings, AudioStored, Corrected shownCount
-	Tallies                                                 []tallyTable
-	Checks                                                  []shownTally
+	Totals []shownTally
+	// Breakdown is nil for an admin who may see the totals only.
+	Breakdown *breakdown
 }
 
-func describeOverview(overview store.Overview, write countWriter) overviewPage {
-	return overviewPage{
-		Speakers:    write(overview.Speakers, 0),
-		Withdrawn:   write(overview.Withdrawn, 0),
-		Recordings:  write(overview.Recordings, overview.Seconds),
-		AudioStored: write(overview.AudioStored, 0),
-		Corrected:   write(overview.Corrected, 0),
-		Tallies: []tallyTable{
-			{"Recordings by text status", tallies(overview.ByTextStatus, write)},
-			{"Recordings by variety", tallies(overview.ByVariety, write)},
-			{"Recordings by scope the speaker allows", tallies(overview.ByScope, write)},
-		},
-		Checks: tallies(overview.Checks, write),
+type breakdown struct {
+	Tallies   []tallyTable
+	Checks    []shownTally
+	Corrected string
+}
+
+func totals(overview store.Overview, write countWriter) []shownTally {
+	recordings := write(overview.Recordings, overview.Seconds)
+	return []shownTally{
+		{"Speakers", write(overview.Speakers, 0)},
+		{"Withdrawn", write(overview.Withdrawn, 0)},
+		{"Recordings", recordings},
+		{"With audio received", write(overview.AudioStored, 0)},
+		{"Hours", shownCount{Count: recordings.Hours}},
 	}
 }
 
-func tallies(rows []store.Tally, write countWriter) []shownTally {
+func describeOverview(overview store.Overview) overviewPage {
+	return overviewPage{
+		Totals: totals(overview, exactCount),
+		Breakdown: &breakdown{
+			Tallies: []tallyTable{
+				{"Recordings by text status", tallies(overview.ByTextStatus)},
+				{"Recordings by variety", tallies(overview.ByVariety)},
+				{"Recordings by scope the speaker allows", tallies(overview.ByScope)},
+			},
+			Checks:    tallies(overview.Checks),
+			Corrected: strconv.Itoa(overview.Corrected),
+		},
+	}
+}
+
+func describeTotals(overview store.Overview) overviewPage {
+	checks := 0
+	for _, verdict := range overview.Checks {
+		checks += verdict.Recordings
+	}
+	return overviewPage{Totals: append(totals(overview, roundedCount), shownTally{"Checks", roundedCount(checks, 0)})}
+}
+
+func tallies(rows []store.Tally) []shownTally {
 	shownRows := make([]shownTally, len(rows))
 	for index, row := range rows {
-		shownRows[index] = shownTally{row.Key, write(row.Recordings, row.Seconds)}
+		shownRows[index] = shownTally{row.Key, exactCount(row.Recordings, row.Seconds)}
 	}
 	return shownRows
 }

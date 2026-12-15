@@ -3,13 +3,10 @@
 <table>
 <caption>Totals</caption>
 <tbody>
-<tr><th scope="row">Speakers</th><td>{{.Speakers.Count}}</td></tr>
-<tr><th scope="row">Withdrawn</th><td>{{.Withdrawn.Count}}</td></tr>
-<tr><th scope="row">Recordings</th><td>{{.Recordings.Count}}</td></tr>
-<tr><th scope="row">With audio received</th><td>{{.AudioStored.Count}}</td></tr>
-<tr><th scope="row">Hours</th><td>{{.Recordings.Hours}}</td></tr>
-</tbody>
+{{range .Totals}}<tr><th scope="row">{{.Key}}</th><td>{{.Count}}</td></tr>
+{{end}}</tbody>
 </table>
+{{with .Breakdown}}
 {{range .Tallies}}
 <table>
 <caption>{{.Caption}}</caption>
@@ -28,8 +25,9 @@
 {{range .Checks}}<tr><th scope="row">{{.Key}}</th><td>{{.Count}}</td></tr>
 {{else}}<tr><td colspan="2">None yet</td></tr>
 {{end}}
-<tr><th scope="row">with a correction</th><td>{{.Corrected.Count}}</td></tr>
+<tr><th scope="row">with a correction</th><td>{{.Corrected}}</td></tr>
 </tbody>
 </table>
+{{end}}
 {{end}}
 {{end}}
