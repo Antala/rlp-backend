@@ -26,7 +26,7 @@ Recordings come from refugees whose families may still be in a conflict zone.
 
 ## Development
 
-Requires Go 1.27 or later. `make test` downloads `govulncheck` and `go-licenses` on first run.
+Requires Go 1.27 or later; `go.mod` pins the toolchain to Go 1.27.5, which Go downloads on first use, as does `make test` with `govulncheck` and `go-licenses`.
 
 ```sh
 make test   # go vet, go test -race, govulncheck, licence check
