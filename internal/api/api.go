@@ -11,6 +11,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/reconcile"
 	"github.com/Antala/rlp-backend/internal/store"
 )
@@ -23,11 +24,12 @@ type Config struct {
 }
 
 type Server struct {
-	rows   *store.Store
-	blobs  blob.Store
-	logger *slog.Logger
-	now    func() time.Time
-	routes *http.ServeMux
+	rows    *store.Store
+	blobs   blob.Store
+	logger  *slog.Logger
+	now     func() time.Time
+	routes  *http.ServeMux
+	handler http.Handler
 
 	redemptions *rate.Limiter
 
@@ -59,39 +61,13 @@ func New(config Config) *Server {
 	server.routes.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
 		writeError(response, http.StatusNotFound, "not_found", "There is no such endpoint.", "")
 	})
+	server.handler = httplog.Handler(server.logger, server.now, server.routes)
 	return server
 }
 
 // ServeHTTP logs the route pattern, status and duration of each request, and nothing else about it.
 func (server *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) {
-	started := server.now()
-	recorder := &statusRecorder{ResponseWriter: response, status: http.StatusOK}
-
-	server.routes.ServeHTTP(recorder, request)
-
-	route := request.Pattern
-	if route == "" || route == "/" {
-		route = "unmatched"
-	}
-	server.logger.Info("request",
-		"route", route,
-		"status", recorder.status,
-		"duration_ms", server.now().Sub(started).Milliseconds(),
-	)
-}
-
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (recorder *statusRecorder) WriteHeader(status int) {
-	recorder.status = status
-	recorder.ResponseWriter.WriteHeader(status)
-}
-
-func (recorder *statusRecorder) Unwrap() http.ResponseWriter {
-	return recorder.ResponseWriter
+	server.handler.ServeHTTP(response, request)
 }
 
 // Reconcile makes the blob store match the rows. Each pass is safe to repeat.
@@ -101,8 +77,8 @@ func (server *Server) Reconcile(ctx context.Context) error {
 	return reconcile.Run(ctx, server.rows, server.blobs)
 }
 
-// finishWithdrawals deletes withdrawn audio and marks the withdrawals. A failure leaves the queue for the next pass.
-func (server *Server) finishWithdrawals(ctx context.Context) {
+// FinishWithdrawals deletes withdrawn audio and marks the withdrawals. A failure leaves the queue for the next pass.
+func (server *Server) FinishWithdrawals(ctx context.Context) {
 	server.blobMutex.Lock()
 	defer server.blobMutex.Unlock()
 	if err := reconcile.DeleteQueued(ctx, server.rows, server.blobs); err != nil {

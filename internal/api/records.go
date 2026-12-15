@@ -25,7 +25,7 @@ func (server *Server) putSpeaker(response http.ResponseWriter, request *http.Req
 	}
 
 	if result == store.Withdrawn {
-		server.finishWithdrawals(request.Context())
+		server.FinishWithdrawals(request.Context())
 	}
 	writeResult(response, result)
 }
