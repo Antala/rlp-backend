@@ -117,6 +117,40 @@ func TestWithdrawDeletesTheSpeakerAndTheirAudio(t *testing.T) {
 	}
 }
 
+func TestWithdrawMarksTheWithdrawalWhenItsAudioCannotBeDeleted(t *testing.T) {
+	env := newEnvironment(t)
+	rows := openRows(t, env)
+	device, err := rows.CreateDevice(context.Background(), "Phone 1", []byte("token"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	speaker := recordtest.Speaker()
+	if _, err := rows.PutSpeaker(context.Background(), device, speaker, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	consent := filepath.Join(env["RLP_DATA"], "blobs", "consent", speaker.Speaker+".wav")
+	if err := os.MkdirAll(filepath.Dir(consent), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(consent, []byte("made-up audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A directory without write permission refuses to remove the file in it.
+	if err := os.Chmod(filepath.Dir(consent), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Dir(consent), 0o700) })
+
+	status, _, _ := runCommand(t, env, "withdraw", speaker.Speaker)
+
+	if status == 0 {
+		t.Error("withdraw reported success with the spoken consent still stored")
+	}
+	if _, err := os.Stat(filepath.Join(env["RLP_DATA"], "blobs", "withdrawals", speaker.Speaker)); err != nil {
+		t.Errorf("no withdrawal marker: %v", err)
+	}
+}
+
 func TestWithdrawNeedsOneSpeakerID(t *testing.T) {
 	for _, arguments := range [][]string{{"withdraw"}, {"withdraw", "spk-12345"}, {"withdraw", "spk-0a0b0c", "spk-0a0b0d"}} {
 		status, _, _ := runCommand(t, newEnvironment(t), arguments...)

@@ -3,6 +3,7 @@ package reconcile
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -186,5 +187,54 @@ func TestRunLeavesNothingOfAWithdrawnSpeakerButTheMarker(t *testing.T) {
 	}
 	if keys := f.keys(t, "withdrawals/"); !slices.Equal(keys, []string{"withdrawals/" + withdrawn.Speaker}) {
 		t.Errorf("markers = %v, want the withdrawn speaker's", keys)
+	}
+}
+
+// failingDeletes refuses to delete the keys it lists, or every key when it lists none.
+type failingDeletes struct {
+	blob.Store
+	keys []string
+}
+
+func (blobs failingDeletes) Delete(ctx context.Context, key string) error {
+	if len(blobs.keys) == 0 || slices.Contains(blobs.keys, key) {
+		return errors.New("made-up deletion failure")
+	}
+	return blobs.Store.Delete(ctx, key)
+}
+
+func TestRunMarksAWithdrawalWhenNoDeletionSucceeds(t *testing.T) {
+	f := newFixture(t)
+	withdrawn, _ := f.speakerWithAudio(t)
+	f.withdraw(t, withdrawn)
+
+	if err := Run(context.Background(), f.rows, failingDeletes{Store: f.blobs}); err == nil {
+		t.Error("Run reported no error")
+	}
+
+	if keys := f.keys(t, "withdrawals/"); !slices.Equal(keys, []string{"withdrawals/" + withdrawn.Speaker}) {
+		t.Errorf("markers = %v, want the withdrawn speaker's", keys)
+	}
+}
+
+func TestRunDeletesWhatItCanPastAFailedDeletion(t *testing.T) {
+	f := newFixture(t)
+	withdrawn, recording := f.speakerWithAudio(t)
+	f.withdraw(t, withdrawn)
+	orphan := "audio/" + recordtest.RecordingID() + ".wav"
+	f.put(t, orphan)
+
+	if err := Run(context.Background(), f.rows, failingDeletes{Store: f.blobs, keys: []string{recording.Audio}}); err == nil {
+		t.Error("Run reported no error")
+	}
+
+	if keys := f.keys(t, "consent/"); len(keys) != 0 {
+		t.Errorf("consent = %v, want deleted", keys)
+	}
+	if keys := f.keys(t, "audio/"); !slices.Equal(keys, []string{recording.Audio}) {
+		t.Errorf("audio = %v, want only the audio that failed to delete", keys)
+	}
+	if queued, _ := f.rows.BlobDeletions(context.Background()); !slices.Equal(queued, []string{recording.Audio}) {
+		t.Errorf("queue = %v, want only the audio that failed to delete", queued)
 	}
 }

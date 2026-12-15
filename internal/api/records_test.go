@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -122,6 +123,31 @@ func TestSpeakerWithdrawalDeletesTheAudioAndMarksTheWithdrawal(t *testing.T) {
 			t.Errorf("%s: error = %v, want deleted", key, err)
 		}
 	}
+	marker, err := f.blobs.Open(context.Background(), "withdrawals/"+speaker.Speaker)
+	if err != nil {
+		t.Fatalf("withdrawal marker: %v", err)
+	}
+	marker.Close()
+}
+
+// failingDeletes refuses to delete anything.
+type failingDeletes struct{ blob.Store }
+
+func (failingDeletes) Delete(context.Context, string) error {
+	return errors.New("made-up deletion failure")
+}
+
+func TestSpeakerWithdrawalIsMarkedWhenItsAudioCannotBeDeleted(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	speaker, recording := f.givenSpeaker(t, token)
+	if err := f.blobs.Put(context.Background(), recording.Audio, bytes.NewReader([]byte("audio"))); err != nil {
+		t.Fatal(err)
+	}
+	f.server.blobs = failingDeletes{f.blobs}
+
+	expectResult(t, f.putSpeaker(t, token, recordtest.Withdrawal(speaker)), "withdrawn")
+
 	marker, err := f.blobs.Open(context.Background(), "withdrawals/"+speaker.Speaker)
 	if err != nil {
 		t.Fatalf("withdrawal marker: %v", err)

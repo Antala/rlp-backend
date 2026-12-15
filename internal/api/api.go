@@ -77,14 +77,12 @@ func (server *Server) Reconcile(ctx context.Context) error {
 	return reconcile.Run(ctx, server.rows, server.blobs)
 }
 
-// FinishWithdrawals deletes withdrawn audio and marks the withdrawals. A failure leaves the queue for the next pass.
+// FinishWithdrawals marks the withdrawals and deletes withdrawn audio. A failure leaves the work for the next reconcile.
 func (server *Server) FinishWithdrawals(ctx context.Context) {
 	server.blobMutex.Lock()
 	defer server.blobMutex.Unlock()
-	if err := reconcile.DeleteQueued(ctx, server.rows, server.blobs); err != nil {
-		return
-	}
 	reconcile.MarkWithdrawals(ctx, server.rows, server.blobs)
+	reconcile.DeleteQueued(ctx, server.rows, server.blobs)
 }
 
 func (server *Server) today() time.Time {

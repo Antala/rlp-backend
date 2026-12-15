@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -35,11 +36,8 @@ func withdraw(ctx context.Context, arguments []string, getenv func(string) strin
 	if err := rows.AppendAudit(ctx, 0, "speaker-withdraw", speaker, today); err != nil {
 		return err
 	}
-	// A running server's hourly reconcile finishes any deletion that fails here.
-	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
-		return err
-	}
-	if err := reconcile.MarkWithdrawals(ctx, rows, blobs); err != nil {
+	// A running server's hourly reconcile finishes whatever fails here.
+	if err := errors.Join(reconcile.MarkWithdrawals(ctx, rows, blobs), reconcile.DeleteQueued(ctx, rows, blobs)); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(output, "withdrawn", speaker)
