@@ -117,7 +117,7 @@ Each row shows:
 
 - **Server copies:** "done" once the server has deleted the speaker's audio files. "18 files to delete" means it has not yet; the server tries again every hour. If a row stays like this for a day, tell whoever runs the server.
 - **Snapshots holding them:** how many snapshots taken before the withdrawal hold the speaker, and how many of those have been destroyed. "none held" means none do.
-- **Backups aged out:** the day the last backup holding the speaker is deleted, 30 days after the withdrawal. It reads "done on" once that day has passed. Nobody needs to do anything for this.
+- **Backups aged out:** the day the last backup holding the speaker is deleted, 30 days after the withdrawal. It reads "done on" once that day comes. Nobody needs to do anything for this.
 
 A withdrawal is complete when every column is done.
 
@@ -196,4 +196,4 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 An admin who has lost a passkey but has a second one signs in with that. One who has lost every passkey needs a new invitation from whoever runs the server.
 
-The dashboard cannot yet remove an admin, change an admin's roles, list the admins or sign another admin out. An admin who leaves, or whose passkey may be in someone else's hands, can still sign in. Tell whoever runs the server, and record it in the Breach log if a passkey may be in someone else's hands. TODO: let whoever runs the server remove an admin and end their sessions (#5).
+The dashboard cannot yet remove an admin, change an admin's roles, list the admins or sign another admin out. An admin who leaves, or whose passkey may be in someone else's hands, can still sign in. Tell whoever runs the server, and record it in the Breach log if a passkey may be in someone else's hands. TODO: let whoever runs the server remove an admin and end their sessions (Antala/rlp-backend#5).
