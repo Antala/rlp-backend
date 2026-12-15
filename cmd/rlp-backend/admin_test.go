@@ -352,7 +352,7 @@ func TestAdminRolesReplacesTheRolesSignsTheAdminOutAndIsAudited(t *testing.T) {
 	if err != nil || !slices.Equal(found.Roles, []string{"guardian"}) {
 		t.Errorf("admin = %+v (%v), want guardian only", found, err)
 	}
-	if entry := lastAudit(t, rows); entry.Action != "admin-roles" || entry.Target != "admin "+id || entry.Admin != "" {
+	if entry := lastAudit(t, rows); entry.Action != "admin-roles" || entry.Target != "admin "+id+": guardian" || entry.Admin != "" {
 		t.Errorf("audit entry %+v", entry)
 	}
 }

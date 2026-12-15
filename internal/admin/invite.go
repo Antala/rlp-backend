@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Antala/rlp-backend/internal/credential"
@@ -33,5 +34,7 @@ func Remove(ctx context.Context, rows *store.Store, admin store.AdminID, allowLa
 // SetRoles replaces an admin's roles and ends their sessions, so they next sign in with the new roles, and records it in the audit log.
 // It fails with store.ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with store.ErrLastHolder when it takes away a role no other admin holds.
 func SetRoles(ctx context.Context, rows *store.Store, admin store.AdminID, roles []Role, allowLast bool, now time.Time) error {
-	return rows.SetAdminRoles(ctx, admin, roleNames(roles), allowLast, store.Audit{Action: "admin-roles", Target: adminTarget(admin), Day: now.UTC()})
+	names := roleNames(roles)
+	target := adminTarget(admin) + ": " + strings.Join(names, ",")
+	return rows.SetAdminRoles(ctx, admin, names, allowLast, store.Audit{Action: "admin-roles", Target: target, Day: now.UTC()})
 }
