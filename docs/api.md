@@ -1,0 +1,135 @@
+# Device API (v1)
+
+The API phones use to upload what an export would hold. This file is the source of truth. A change to it lands in `rlp-backend` and `rlp-app` on the same branch.
+
+The bodies are the export's own rows, as the `rlp-app` README's "Export format" defines them, and a snapshot writes them back in the same shape. So the export format binds `rlp-app`, `rlp-asr` and this repo.
+
+## General
+
+- Base path `/v1`. HTTPS only, except `http://localhost` and `127.0.0.1` in debug builds. JSON is UTF-8 with `Content-Type: application/json`.
+- A breaking change gets `/v2`, served alongside `/v1` until no phone uses it. Unknown fields are refused (`422 unknown_field`), so a new field is a contract change in every repo, never a silent addition.
+- Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads.
+- Each speaker and recording belongs to the device that first uploaded it. Another device gets `409 owned_elsewhere`.
+- Limits:
+  - JSON bodies: 16 KiB (`413 too_large`);
+  - audio: 1 to 1,048,576 bytes;
+  - 120 requests a minute per token, burst 30;
+  - 10 redemptions a minute in total;
+  - over a limit: `429 rate_limited` with `Retry-After` in seconds.
+- Every error has the shape `{"error": "<code>", "message": "<English sentence>", "field": "<name, only on 422>"}`. A message never echoes a submitted value.
+- Lengths are counted in Unicode code points.
+
+| Status | `error` | Client does |
+|---|---|---|
+| 400 | `bad_json` | mark item failed |
+| 401 | `unauthorised` (missing, unknown or revoked token; bad or used enrolment code) | stop; show "not joined" |
+| 409 | `speaker_unknown`, `recording_unknown` | upload the parent first, then retry |
+| 409 | `owned_elsewhere` | mark item failed |
+| 409 | `audio_exists` | treat as uploaded |
+| 410 | `speaker_withdrawn` | withdraw the speaker on the phone |
+| 413 / 415 / 422 | `too_large`, `unsupported_media_type`, `invalid`, `unknown_field`, `immutable`, `consent_refused`, `invalid_audio` | mark item failed |
+| 429, 5xx, network | | retry with backoff (5 s doubling to 15 min, ±20 % jitter) |
+
+## Join
+
+The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars>"}`, and the dashboard shows the same text under it. The code is 128 bits, single use and expires after 1 hour. The server stores it hashed.
+
+| Request | Body | Success | Failure |
+|---|---|---|---|
+| `POST /v1/enrolments/redeem`, no auth | `{"code":"…"}` | `201 {"device_token":"rlpd_…"}` | `401 unauthorised` |
+| `GET /v1/device` | | `204` (token valid; updates last-seen day) | `401` |
+| `DELETE /v1/device` | | `204` (the phone leaves; token revoked) | `401` |
+
+## Records
+
+`PUT` bodies are the exact export row: every key present, no other key. The path id must equal the body id (`422 invalid`, `field`). Success is `200 {"result":"stored"|"unchanged"|"withdrawn"}`. The same body again is `unchanged`; a changed body from the owning device replaces the stored row.
+
+### `PUT /v1/speakers/{speaker}`
+
+A `speakers.jsonl` row.
+
+- **Format:**
+  - `speaker` matches `^spk-[0-9a-f]{6}$`;
+  - `variety` matches `^[a-z]{3}$`, or is `other` or `unknown`;
+  - `scopes` holds no duplicates from `phrasebook`, `training` and `share`;
+  - `consent_audio` is null or `consent/<speaker>.wav`;
+  - `consented_on` is `YYYY-MM-DD` and no later than the server's tomorrow;
+  - `withdrawn` is a boolean.
+- **Not withdrawn:** needs at least one scope (`422 consent_refused`).
+  - A tombstoned id gets `410 speaker_withdrawn`.
+  - An id owned by another device gets `409 owned_elsewhere`.
+  - Changing `variety` or `consented_on` gets `422 immutable`.
+  - Scopes may change.
+- **`"withdrawn": true`:** must have `"scopes": []` and `"consent_audio": null`. One transaction deletes the speaker's recordings and spoken consent, and every validation of those recordings or by this speaker. It queues the audio deletions and writes the tombstone, then answers `withdrawn`.
+  - Sending it again, or for an unknown id, also answers `withdrawn`; an unknown id gets a tombstone owned by this device.
+  - An id owned by another device gets `409 owned_elsewhere`.
+
+### `PUT /v1/recordings/{id}`
+
+A `manifest.jsonl` row.
+
+- **Format:**
+  - `id` is a lowercase UUID v4;
+  - `audio` is `audio/<id>.wav`;
+  - `language` matches `^[a-z]{3}$` or is `und`;
+  - `script` matches `^[A-Z][a-z]{3}$`;
+  - `text` is at most 2,000 characters, and `english` is null or at most 500;
+  - `text_status` is `none`, `prompt`, `transcribed` or `validated`;
+  - `mode` is `phrase`, `read`, `translate` or `free`;
+  - `prompt_id` is null or matches `^[a-z0-9-]{1,64}$`;
+  - `duration_s` is between 0 (exclusive) and 30.5;
+  - `sample_rate` is 16000;
+  - `recorded_on` falls between the speaker's `consented_on` and the server's tomorrow;
+  - `app_version` is at most 32 characters.
+- **Speaker:**
+  - not on the server: `409 speaker_unknown`;
+  - withdrawn: `410 speaker_withdrawn`;
+  - with no scope: `422 consent_refused`;
+  - owned by another device: `409 owned_elsewhere`.
+- **Changes:** `speaker` and `recorded_on` are immutable (`422 immutable`). Every other field may change.
+
+### `PUT /v1/validations/{recording}/{validator}`
+
+A `validations.jsonl` row.
+
+- **Format:** `recording` is a lowercase UUID v4, `validator` matches `^spk-[0-9a-f]{6}$`, `verdict` is `ok` or `bad`, and `corrected_text` is null or at most 2,000 characters.
+- **Recording:** must be known (`409 recording_unknown`) and owned by this device.
+- **Validator:** must be known (`409 speaker_unknown`), not withdrawn (`410 speaker_withdrawn`) and owned by this device.
+- **Consent:** the validator may not be the recording's speaker, and the recording's speaker must allow `training`. Either failure gets `422 consent_refused`, which mirrors the app's `mayValidate`.
+- **Order:** the first upload sets the row's position in a snapshot.
+
+## Audio
+
+| Request | Stored as |
+|---|---|
+| `PUT /v1/recordings/{id}/audio` | `audio/<id>.wav` |
+| `PUT /v1/speakers/{speaker}/consent-audio` | `consent/<speaker>.wav` |
+
+- **Headers:**
+  - `Content-Type: audio/wav` (`415 unsupported_media_type`);
+  - `Content-Length` of 1 to 1,048,576 (`413 too_large` above it);
+  - `Content-SHA256`: the body's SHA-256 as 64 lowercase hex digits.
+- **Before the body is read,** the server checks:
+  - the token;
+  - that the parent row exists (`409 recording_unknown` or `speaker_unknown`), is owned by this device (`409 owned_elsewhere`) and is not withdrawn (`410 speaker_withdrawn`);
+  - for spoken consent, that the speaker row has `consent_audio` set (`422 invalid`).
+- **The body** must match `Content-SHA256` and be RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a `data` chunk that the file holds in full. Otherwise `422 invalid_audio`.
+  - A recording's `data` bytes ÷ 32000 must be within 0.1 s of its `duration_s`.
+  - Spoken consent must be at most 30.5 s.
+- **Responses:**
+  - `201 {"result":"stored"}`;
+  - the same digest already stored: `200 {"result":"unchanged"}`;
+  - a different digest already stored: `409 audio_exists`, which the client treats as uploaded.
+- The server writes the file to the blob store, re-checks for a tombstone, and deletes the file if one has appeared, before it marks the row stored.
+- A failed or interrupted upload is retried whole. Nothing is kept from it.
+
+## Upload order on the phone
+
+1. withdrawn speakers;
+2. speakers;
+3. recordings;
+4. recording audio;
+5. spoken consent;
+6. validations.
+
+A row is pending while its JSON digest differs from the last digest the server acknowledged.

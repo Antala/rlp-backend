@@ -1,0 +1,33 @@
+# rlp-backend
+
+Upload server for the [Refugee Language Project](../rlp-software). Phones running [rlp-app](../rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](../rlp-asr).
+
+TODO: the commands (`serve`, `enrol`, `withdraw`, `snapshot`, `backup`) and the admin dashboard are not built yet (issue Antala/rlp-software#23).
+
+## Device API
+
+[`docs/api.md`](docs/api.md) is the contract between the server and the app. Upload bodies are the export's own rows; audio is a plain `PUT`, retried whole.
+
+## Data safety
+
+Recordings come from refugees whose families may still be in a conflict zone.
+
+- The server holds the same set an export holds: every speaker who has not withdrawn, their recordings, checks, recording audio and spoken consent. Whoever runs it takes the data keeper's place.
+- Each speaker and recording belongs to the device that first uploaded it, by a server-issued enrolment id, never a hardware id. Only that device can change or withdraw them. The enrolment id never appears in a snapshot.
+- A withdrawal, from the phone or the privacy officer, deletes the speaker's audio, spoken consent, recordings and every check touching them, in one transaction. A tombstone keeps the speaker id, variety, consent day and withdrawal day, so the speaker is never re-created, and an empty `withdrawals/<speaker>` object is written to the blob store so a restore from backup can replay the withdrawal.
+- Audio that no row accounts for is deleted.
+- The server never stores IP addresses or user agents, and never logs a request path. Records carry days only.
+- Tests use generated sine waves and made-up text, never real speech.
+
+## Licences
+
+- **Code:** [AGPL-3.0](LICENSE).
+- **Dependencies:** MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC or MPL-2.0 only; `make test` checks.
+
+## Development
+
+Requires Go 1.27 or later. `make test` downloads `govulncheck` and `go-licenses` on first run.
+
+```sh
+make test   # go vet, go test -race, govulncheck, licence check
+```

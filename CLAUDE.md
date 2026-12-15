@@ -1,0 +1,16 @@
+# rlp-backend
+
+The Refugee Language Project's upload server: phones that have joined send what an export would hold, and the operator writes snapshots in the export format for `rlp-asr`. The workspace rules, above all on community data, are in `Antala/rlp-software`'s `CLAUDE.md`. `docs/api.md` is the device API.
+
+```
+cmd/rlp-backend      the binary and its commands
+docs/api.md          the device API contract
+```
+
+Verify with `make test` (vet, race tests, govulncheck, dependency licences).
+
+- The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
+- A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.
+- Logs carry the route pattern, status and duration only: never a path, a speaker id, an IP address or a user agent. Records carry days, never clock times.
+- Tests use generated audio and made-up text. Never commit a recording, a transcript, a snapshot or a database.
+- Dependencies must be MIT, BSD, Apache-2.0, ISC or MPL-2.0; `make test` checks.
