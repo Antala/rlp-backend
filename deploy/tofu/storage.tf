@@ -43,7 +43,7 @@ resource "scaleway_iam_api_key" "backend" {
   description        = "rlp-backend's S3 credentials"
 }
 
-# Only the backend reads and writes objects. The admin manages the bucket's settings but may not read what it holds.
+# Only the backend reads, lists and writes objects. The admin manages the bucket's settings but may not read or list what it holds.
 resource "scaleway_object_bucket_policy" "data" {
   bucket = scaleway_object_bucket.data.id
   policy = jsonencode({
@@ -64,11 +64,14 @@ resource "scaleway_object_bucket_policy" "data" {
         Resource  = [var.bucket_name, "${var.bucket_name}/*"]
       },
       {
-        Sid       = "AdminReadsNoObject"
+        Sid       = "AdminReadsOrListsNoObject"
         Effect    = "Deny"
         Principal = { SCW = var.admin_principal }
-        Action    = ["s3:GetObject"]
-        Resource  = ["${var.bucket_name}/*"]
+        Action = [
+          "s3:GetObject", "s3:GetObjectVersion",
+          "s3:ListBucket", "s3:ListBucketVersions", "s3:ListBucketMultipartUploads", "s3:ListMultipartUploadParts",
+        ]
+        Resource = [var.bucket_name, "${var.bucket_name}/*"]
       },
     ]
   })

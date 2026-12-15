@@ -173,7 +173,7 @@ The manifests in `deploy/kubernetes` run one backend (SQLite allows only one wri
 `deploy/tofu` creates, in one Scaleway project:
 
 - a private bucket with versioning off, whose `backups/` objects expire after 30 days;
-- an IAM application for the backend, with an API key and a bucket policy that lets only that application read and write objects (the admin you name may manage the bucket's settings but not read the recordings);
+- an IAM application for the backend, with an API key and a bucket policy that lets only that application read, list and write objects (the admin you name may manage the bucket's settings but not read the recordings or list what the bucket holds; the object names include speaker numbers). This deny is advisory: the admin can change the bucket policy, and so remove it. It stops a mistake, not a determined admin;
 - the bucket keys in Secret Manager, as the secret `rlp-backend-s3`;
 - one Ubuntu instance with a public IP, a block volume for Docker's data (and so the database), and a security group open on 80 and 443, and on 22 to the ranges you list;
 - on the instance, Docker and `/opt/rlp` with `compose.yaml`, the Caddyfile and an `.env` holding everything but the two keys.
