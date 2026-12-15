@@ -18,7 +18,6 @@ type page struct {
 	roles  []Role
 }
 
-
 var pages = []page{
 	{http.MethodGet, "/admin/", nil, everyRole},
 	{http.MethodGet, "/admin/devices", nil, []Role{RoleOperator}},

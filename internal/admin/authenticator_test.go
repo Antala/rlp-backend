@@ -130,11 +130,11 @@ func (a *authenticator) get(t *testing.T, options []byte) []byte {
 func (a *authenticator) respond(t *testing.T, response map[string]any) []byte {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
-		"id":                     encode(a.credentialID),
-		"rawId":                  encode(a.credentialID),
-		"type":                   "public-key",
-		"response":               response,
-		"clientExtensionResults": map[string]any{},
+		"id":                      encode(a.credentialID),
+		"rawId":                   encode(a.credentialID),
+		"type":                    "public-key",
+		"response":                response,
+		"clientExtensionResults":  map[string]any{},
 		"authenticatorAttachment": "platform",
 	})
 	if err != nil {
