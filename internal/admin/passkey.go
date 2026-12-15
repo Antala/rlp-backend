@@ -130,16 +130,17 @@ func (server *Server) finishRegistration(response http.ResponseWriter, request *
 		return
 	}
 
-	admin, err := server.rows.AcceptInvite(request.Context(), hash, started.userHandle, created.ID, encoded, server.now())
+	admin, err := server.rows.AcceptInvite(request.Context(), hash, started.userHandle, created.ID, encoded, server.now(), server.registration)
 	if err != nil {
 		writeCeremonyFailure(response, err)
 		return
 	}
-	if err := server.audit(request.Context(), admin, "passkey-registered", adminTarget(admin)); err != nil {
-		writeCeremonyFailure(response, err)
-		return
-	}
 	server.finishCeremony(response, request, admin)
+}
+
+// registration is the audit entry for an admin who has just accepted their invitation.
+func (server *Server) registration(admin store.AdminID) store.Audit {
+	return store.Audit{Admin: admin, Action: "passkey-registered", Target: adminTarget(admin), Day: server.today()}
 }
 
 func (server *Server) signInPage(response http.ResponseWriter, request *http.Request) {

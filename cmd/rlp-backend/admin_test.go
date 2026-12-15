@@ -226,7 +226,9 @@ func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminI
 	}
 	token := output[strings.LastIndex(output, "/")+1 : len(output)-1]
 	rows := openRows(t, env)
-	admin, err := rows.AcceptInvite(context.Background(), credential.Hash(token), []byte(name), []byte("passkey "+name), []byte(`{}`), time.Now())
+	admin, err := rows.AcceptInvite(context.Background(), credential.Hash(token), []byte(name), []byte("passkey "+name), []byte(`{}`), time.Now(), func(admin store.AdminID) store.Audit {
+		return store.Audit{Admin: admin, Action: "passkey-registered", Target: "made-up target", Day: time.Now()}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

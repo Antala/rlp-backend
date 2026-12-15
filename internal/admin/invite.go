@@ -16,10 +16,8 @@ const inviteLifetime = 24 * time.Hour
 // It is the only way to create an admin, so no admin can grant a role through the dashboard.
 func Invite(ctx context.Context, rows *store.Store, name string, roles []Role, dashboard *url.URL, now time.Time) (string, error) {
 	token := newInviteToken()
-	if err := rows.CreateInvite(ctx, name, roleNames(roles), credential.Hash(token), now.UTC(), now.Add(inviteLifetime)); err != nil {
-		return "", err
-	}
-	if err := rows.AppendAudit(ctx, 0, "admin-invite", name, now.UTC()); err != nil {
+	invited := store.Audit{Action: "admin-invite", Target: name, Day: now.UTC()}
+	if err := rows.CreateInvite(ctx, name, roleNames(roles), credential.Hash(token), now.Add(inviteLifetime), invited); err != nil {
 		return "", err
 	}
 	return dashboard.JoinPath("admin", "invite", token).String(), nil

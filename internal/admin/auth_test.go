@@ -190,7 +190,7 @@ func TestAuthSignInAndSignOutAreAudited(t *testing.T) {
 	for _, entry := range entries {
 		actions = append(actions, entry.Action)
 	}
-	if strings.Join(actions, ",") != "sign-out,sign-in,passkey-registered" {
+	if strings.Join(actions, ",") != "sign-out,sign-in,passkey-registered,admin-invite" {
 		t.Errorf("actions = %v", actions)
 	}
 }

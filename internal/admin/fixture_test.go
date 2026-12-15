@@ -148,7 +148,7 @@ func (f *fixture) post(t *testing.T, path, session string, form url.Values) *htt
 func (f *fixture) invite(t *testing.T, roles ...Role) string {
 	t.Helper()
 	token := newInviteToken()
-	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now(), f.clock.Now().Add(inviteLifetime)); err != nil {
+	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now().Add(inviteLifetime), store.Audit{Action: "admin-invite", Target: "Made-up Admin", Day: f.clock.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return token
@@ -160,7 +160,7 @@ func (f *fixture) signIn(t *testing.T, roles ...Role) string {
 	t.Helper()
 	invite := f.invite(t, roles...)
 	handle := newInviteToken()
-	admin, err := f.rows.AcceptInvite(context.Background(), credential.Hash(invite), []byte(handle), []byte(handle), []byte(`{}`), f.clock.Now())
+	admin, err := f.rows.AcceptInvite(context.Background(), credential.Hash(invite), []byte(handle), []byte(handle), []byte(`{}`), f.clock.Now(), f.server.registration)
 	if err != nil {
 		t.Fatal(err)
 	}

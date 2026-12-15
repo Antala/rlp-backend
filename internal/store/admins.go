@@ -26,12 +26,17 @@ type Invite struct {
 	Roles []string
 }
 
-// CreateInvite records an invitation, made on invitedOn, that, accepted once before expiresAt, creates an admin with these roles.
-func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, invitedOn, expiresAt time.Time) error {
-	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
-		tokenHash, name, strings.Join(roles, ","), day(invitedOn), expiresAt.Unix(),
-	)
+// CreateInvite records an invitation, made on the audit's day, that, accepted once before expiresAt, creates an admin with these roles, and records the audit entry with it.
+func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, expiresAt time.Time, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		if _, err := transaction.ExecContext(ctx,
+			"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
+			tokenHash, name, strings.Join(roles, ","), day(audit.Day), expiresAt.Unix(),
+		); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
 	return err
 }
 
@@ -49,9 +54,9 @@ func (store *Store) Invite(ctx context.Context, tokenHash []byte, now time.Time)
 	return invite, err
 }
 
-// AcceptInvite uses up an invitation and creates its admin with one passkey.
+// AcceptInvite uses up an invitation and creates its admin with one passkey, recording audit's entry for the new admin with it.
 // It fails with ErrUnauthorised for an unknown, accepted or expired invitation.
-func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, credentialID, credential []byte, now time.Time) (AdminID, error) {
+func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, credentialID, credential []byte, now time.Time, audit func(AdminID) Audit) (AdminID, error) {
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (AdminID, error) {
 		var name, roles, invitedOn string
 		err := transaction.QueryRowContext(ctx,
@@ -69,10 +74,12 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 		).Scan(&admin); err != nil {
 			return 0, err
 		}
-		_, err = transaction.ExecContext(ctx,
+		if _, err := transaction.ExecContext(ctx,
 			"INSERT INTO passkeys (credential_id, admin_id, credential, created_on) VALUES (?, ?, ?, ?)", credentialID, admin, string(credential), day(now),
-		)
-		return admin, err
+		); err != nil {
+			return 0, err
+		}
+		return admin, appendAudit(ctx, transaction, audit(admin))
 	})
 }
 

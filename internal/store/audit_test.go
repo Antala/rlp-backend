@@ -15,7 +15,7 @@ func TestAuditLogListsEntriesNewestFirstWithTheDayOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries, err := store.AuditLog(context.Background(), 10)
+	entries, err := store.AuditLog(context.Background(), 2)
 
 	if err != nil {
 		t.Fatal(err)
