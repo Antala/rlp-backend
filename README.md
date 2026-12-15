@@ -42,6 +42,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Breach log | | | yes | |
 | Audit log | | yes | yes | |
 
+- **Small counts:** an admin whose only role is guardian sees any count from 1 to 4 on the Overview as "fewer than 5", and the hours of that row as "hidden"; 0 stays 0. Other roles see exact numbers. Where only one cell of a breakdown is hidden, it can still be worked out by subtracting the others from the total.
 - **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated.
 - **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
 - **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.

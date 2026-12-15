@@ -114,7 +114,7 @@ func TestOverviewShowsAggregatesAndNoRecordingText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response := f.get(t, "/admin/", f.signIn(t, RoleGuardian))
+	response := f.get(t, "/admin/", f.signIn(t, RoleDataSteward))
 
 	expectStatus(t, response, http.StatusOK)
 	body := response.Body.String()
@@ -126,6 +126,47 @@ func TestOverviewShowsAggregatesAndNoRecordingText(t *testing.T) {
 	expectRow(t, body, "training", "3", "1.5")
 	expectRow(t, body, "bad", "1")
 	expectNotContains(t, body, "A made-up", speaker.Speaker, checker.Speaker, recordings[0].ID, "Phone 1")
+}
+
+// givenSmallAndLargeVarieties stores five half-hour recordings from a kyu speaker and one from an eky speaker.
+func givenSmallAndLargeVarieties(t *testing.T, f *fixture) {
+	t.Helper()
+	device, _ := f.givenDevice(t, "Phone 1")
+	for variety, recordings := range map[string]int{"kyu": 5, "eky": 1} {
+		speaker := recordtest.Speaker()
+		speaker.Variety = variety
+		f.givenSpeaker(t, device, speaker)
+		for range recordings {
+			recording := recordtest.Recording(speaker.Speaker)
+			recording.DurationSeconds = 1800
+			f.givenRecording(t, device, recording)
+		}
+	}
+}
+
+func TestOverviewShowsAGuardianFewerThanFiveForCountsOfOneToFour(t *testing.T) {
+	f := newFixture(t)
+	givenSmallAndLargeVarieties(t, f)
+
+	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
+
+	expectRow(t, body, "Speakers", "fewer than 5")
+	expectRow(t, body, "Withdrawn", "0")
+	expectRow(t, body, "Recordings", "6")
+	expectRow(t, body, "Hours", "3")
+	expectRow(t, body, "kyu", "5", "2.5")
+	expectRow(t, body, "eky", "fewer than 5", "hidden")
+	expectRow(t, body, "with a correction", "0")
+}
+
+func TestOverviewShowsExactCountsToAGuardianWhoHoldsAnotherRole(t *testing.T) {
+	f := newFixture(t)
+	givenSmallAndLargeVarieties(t, f)
+
+	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian, RolePrivacyOfficer)).Body.String()
+
+	expectRow(t, body, "Speakers", "2")
+	expectRow(t, body, "eky", "1", "0.5")
 }
 
 func TestOverviewNavigationOffersOnlyTheRolesPages(t *testing.T) {
