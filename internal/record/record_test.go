@@ -47,12 +47,13 @@ func expectNoError(t *testing.T, err error) {
 
 func speakerRow() map[string]any {
 	return map[string]any{
-		"speaker":       speakerID,
-		"variety":       "kyu",
-		"scopes":        []any{"phrasebook", "training"},
-		"consent_audio": "consent/" + speakerID + ".wav",
-		"consented_on":  "2026-12-01",
-		"withdrawn":     false,
+		"speaker":         speakerID,
+		"variety":         "kyu",
+		"scopes":          []any{"phrasebook", "training"},
+		"consent_audio":   "consent/" + speakerID + ".wav",
+		"consented_on":    "2026-12-01",
+		"consent_version": "demo-1",
+		"withdrawn":       false,
 	}
 }
 
@@ -116,11 +117,12 @@ func TestParseSpeakerAcceptsAnExportRow(t *testing.T) {
 
 	expectNoError(t, err)
 	want := Speaker{
-		Speaker:      speakerID,
-		Variety:      "kyu",
-		Scopes:       []string{"phrasebook", "training"},
-		ConsentAudio: pointer("consent/" + speakerID + ".wav"),
-		ConsentedOn:  "2026-12-01",
+		Speaker:        speakerID,
+		Variety:        "kyu",
+		Scopes:         []string{"phrasebook", "training"},
+		ConsentAudio:   pointer("consent/" + speakerID + ".wav"),
+		ConsentedOn:    "2026-12-01",
+		ConsentVersion: pointer("demo-1"),
 	}
 	if !speaker.Equal(want) {
 		t.Errorf("speaker = %+v, want %+v", speaker, want)
@@ -128,7 +130,7 @@ func TestParseSpeakerAcceptsAnExportRow(t *testing.T) {
 }
 
 func TestParseSpeakerEncodesBackToTheExportRow(t *testing.T) {
-	body := `{"speaker":"spk-0a1b2c","variety":"kyu","scopes":["phrasebook","training"],"consent_audio":null,"consented_on":"2026-12-01","withdrawn":false}`
+	body := `{"speaker":"spk-0a1b2c","variety":"kyu","scopes":["phrasebook","training"],"consent_audio":null,"consented_on":"2026-12-01","consent_version":"demo-1","withdrawn":false}`
 
 	speaker, err := ParseSpeaker([]byte(body), speakerID, today)
 
@@ -189,6 +191,7 @@ func TestParseRefusesAFieldOfTheWrongType(t *testing.T) {
 		{"scopes", []any{7}},
 		{"scopes", nil},
 		{"consent_audio", true},
+		{"consent_version", 7},
 		{"withdrawn", "false"},
 		{"withdrawn", nil},
 	}
@@ -347,6 +350,35 @@ func TestParseSpeakerConsentedOnIsNoLaterThanTomorrow(t *testing.T) {
 	expectError(t, err, CodeInvalid, "consented_on")
 }
 
+func TestParseSpeakerConsentVersionIsNullOrAtMost64Characters(t *testing.T) {
+	row := speakerRow()
+	row["consent_version"] = nil
+	speaker, err := parseSpeakerRow(t, row)
+	expectNoError(t, err)
+	if speaker.ConsentVersion != nil {
+		t.Errorf("consent version = %q, want null", *speaker.ConsentVersion)
+	}
+
+	row["consent_version"] = strings.Repeat("ꤊ", 64)
+	_, err = parseSpeakerRow(t, row)
+	expectNoError(t, err)
+
+	for _, version := range []string{strings.Repeat("a", 65), ""} {
+		row["consent_version"] = version
+		_, err = parseSpeakerRow(t, row)
+		expectError(t, err, CodeInvalid, "consent_version")
+	}
+}
+
+func TestParseSpeakerNeedsAConsentVersionField(t *testing.T) {
+	row := speakerRow()
+	delete(row, "consent_version")
+
+	_, err := parseSpeakerRow(t, row)
+
+	expectError(t, err, CodeInvalid, "consent_version")
+}
+
 func TestParseSpeakerAcceptsAWithdrawal(t *testing.T) {
 	speaker, err := parseSpeakerRow(t, withdrawnSpeakerRow())
 
@@ -390,6 +422,17 @@ func TestSpeakerChangeKeepsConsentedOn(t *testing.T) {
 	incoming, _ := parseSpeakerRow(t, row)
 
 	expectError(t, CheckSpeakerChange(stored, incoming), CodeImmutable, "consented_on")
+}
+
+func TestSpeakerChangeKeepsConsentVersion(t *testing.T) {
+	stored, _ := parseSpeakerRow(t, speakerRow())
+	for _, version := range []any{"demo-2", nil} {
+		row := speakerRow()
+		row["consent_version"] = version
+		incoming, _ := parseSpeakerRow(t, row)
+
+		expectError(t, CheckSpeakerChange(stored, incoming), CodeImmutable, "consent_version")
+	}
 }
 
 func TestSpeakerChangeMayChangeScopesAndConsentAudio(t *testing.T) {

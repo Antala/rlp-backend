@@ -61,13 +61,14 @@ A `speakers.jsonl` row.
   - `scopes` holds no duplicates from `phrasebook`, `training` and `share`;
   - `consent_audio` is null or `consent/<speaker>.wav`;
   - `consented_on` is `YYYY-MM-DD` and no later than the server's tomorrow;
+  - `consent_version` is the version of the language pack's consent explanation the speaker heard: a string of 1 to 64 characters, or null for a speaker registered before the app recorded it;
   - `withdrawn` is a boolean.
 - **Not withdrawn:** `scopes` must include `training` or `share`, as the server holds only speakers who agreed to one of them; a speaker with no scope or `phrasebook` alone gets `422 consent_refused`. A phone does not upload such a speaker or their recordings.
   - A tombstoned id gets `410 speaker_withdrawn`.
   - An id owned by another device gets `409 owned_elsewhere`.
-  - Changing `variety` or `consented_on` gets `422 immutable`.
+  - Changing `variety`, `consented_on` or `consent_version` gets `422 immutable`.
   - Scopes may change.
-- **`"withdrawn": true`:** must have `"scopes": []` and `"consent_audio": null`. One transaction deletes the speaker's recordings and spoken consent, and every validation of those recordings or by this speaker. It queues the audio deletions and writes the tombstone, then answers `withdrawn`.
+- **`"withdrawn": true`:** must have `"scopes": []` and `"consent_audio": null`. One transaction deletes the speaker's recordings and spoken consent, and every validation of those recordings or by this speaker. It queues the audio deletions and writes the tombstone, which keeps the variety, `consented_on` and `consent_version` for the snapshot's withdrawal row, then answers `withdrawn`.
   - Sending it again, or for an unknown id, also answers `withdrawn`; an unknown id gets a tombstone owned by this device. An id a privacy officer withdrew without the server holding it also answers `withdrawn`, and its tombstone stays without a device.
   - An id owned by another device gets `409 owned_elsewhere`.
 

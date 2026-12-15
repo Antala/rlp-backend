@@ -118,8 +118,8 @@ func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, today t
 
 func insertTombstone(ctx context.Context, transaction *sql.Tx, owner sql.Null[DeviceID], speaker record.Speaker, today time.Time) error {
 	_, err := transaction.ExecContext(ctx,
-		"INSERT INTO tombstones (speaker, device_id, variety, consented_on, withdrawn_on) VALUES (?, ?, ?, ?, ?)",
-		speaker.Speaker, owner, speaker.Variety, speaker.ConsentedOn, day(today),
+		"INSERT INTO tombstones (speaker, device_id, variety, consented_on, consent_version, withdrawn_on) VALUES (?, ?, ?, ?, ?, ?)",
+		speaker.Speaker, owner, speaker.Variety, speaker.ConsentedOn, speaker.ConsentVersion, day(today),
 	)
 	return err
 }

@@ -88,6 +88,26 @@ func TestSpeakerPutRefusesAChangedVariety(t *testing.T) {
 	expectError(t, f.putSpeaker(t, token, speaker), http.StatusUnprocessableEntity, "immutable", "variety")
 }
 
+func TestSpeakerPutRefusesAChangedConsentVersion(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	speaker, _ := f.givenSpeaker(t, token)
+	changed := "made-up-2"
+	speaker.ConsentVersion = &changed
+
+	expectError(t, f.putSpeaker(t, token, speaker), http.StatusUnprocessableEntity, "immutable", "consent_version")
+}
+
+func TestSpeakerPutRefusesAConsentVersionOver64Characters(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	speaker := recordtest.Speaker()
+	tooLong := strings.Repeat("v", 65)
+	speaker.ConsentVersion = &tooLong
+
+	expectError(t, f.putSpeaker(t, token, speaker), http.StatusUnprocessableEntity, "invalid", "consent_version")
+}
+
 func TestSpeakerPutFromAnotherDeviceIsOwnedElsewhere(t *testing.T) {
 	f := newFixture(t)
 	speaker, _ := f.givenSpeaker(t, f.device(t))

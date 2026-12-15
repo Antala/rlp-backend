@@ -34,7 +34,7 @@ func TestContentsHoldsTheRowsInUploadOrderWithWhatAudioIsStored(t *testing.T) {
 		!contents.Speakers[1].Row.Equal(second) || contents.Speakers[1].ConsentAudioStored {
 		t.Errorf("speakers = %+v, want the first with spoken consent stored, then the second without", contents.Speakers)
 	}
-	wantTombstone := record.Speaker{Speaker: withdrawn.Speaker, Variety: withdrawn.Variety, Scopes: []string{}, ConsentedOn: withdrawn.ConsentedOn, Withdrawn: true}
+	wantTombstone := record.Speaker{Speaker: withdrawn.Speaker, Variety: withdrawn.Variety, Scopes: []string{}, ConsentedOn: withdrawn.ConsentedOn, ConsentVersion: withdrawn.ConsentVersion, Withdrawn: true}
 	if len(contents.Tombstones) != 1 || !contents.Tombstones[0].Equal(wantTombstone) {
 		t.Errorf("tombstones = %+v, want %+v", contents.Tombstones, wantTombstone)
 	}

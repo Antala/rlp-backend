@@ -181,6 +181,7 @@ func TestWriteMatchesTheAppsExportFormat(t *testing.T) {
 	speaker := recordtest.Speaker()
 	validator := recordtest.Speaker()
 	validator.ConsentAudio = nil
+	validator.ConsentVersion = nil
 	withdrawn := recordtest.Speaker()
 	f.speaker(t, speaker)
 	f.speaker(t, validator)
@@ -222,7 +223,7 @@ func TestWriteMatchesTheAppsExportFormat(t *testing.T) {
 	if len(manifest) != 1 || len(speakers) != 3 || len(validations) != 1 {
 		t.Errorf("%d recordings, %d speakers, %d validations; want 1, 3, 1", len(manifest), len(speakers), len(validations))
 	}
-	wantWithdrawn := map[string]any{"speaker": withdrawn.Speaker, "variety": withdrawn.Variety, "scopes": []any{}, "consent_audio": nil, "consented_on": withdrawn.ConsentedOn, "withdrawn": true}
+	wantWithdrawn := map[string]any{"speaker": withdrawn.Speaker, "variety": withdrawn.Variety, "scopes": []any{}, "consent_audio": nil, "consented_on": withdrawn.ConsentedOn, "consent_version": *withdrawn.ConsentVersion, "withdrawn": true}
 	if !reflect.DeepEqual(speakers[2], wantWithdrawn) {
 		t.Errorf("withdrawn row = %v, want %v", speakers[2], wantWithdrawn)
 	}
