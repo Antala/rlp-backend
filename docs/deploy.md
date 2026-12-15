@@ -59,7 +59,7 @@ TODO: no release has been published yet. Until then, build the image yourself on
 
 Caddy gets a certificate from Let's Encrypt by itself. It writes no access log, and drops the error logs that would name a visitor's address or the page they asked for.
 
-The backend logs only failed requests, each by its route pattern, status and duration, and writes no time. Docker adds its own timestamp to each of these few lines; `compose.yaml` keeps them with Docker's `local` log driver, in at most two files of 1 MB, so old lines are overwritten.
+The backend logs only failed requests, each by its route pattern, status and duration, and a few fixed lines such as `serving` or `backup failed`; it writes no time and no id. Docker adds its own timestamp to each of these few lines; `compose.yaml` keeps them with Docker's `local` log driver, in at most two files of 1 MB, so old lines are overwritten.
 
 ### Reach the dashboard
 
@@ -134,7 +134,7 @@ The markers live in the blob store, so a restore can re-apply only those the blo
 What a restore loses, and what to do about it:
 
 - **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-software#23).
-- **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so every request they make gets `401` and the phone shows that it has not joined. On the Devices page, give a device still listed there a rejoin code, so it keeps its speakers, and a device not listed a new join code.
+- **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so their requests get `401` (or `429` for a while, if many unknown tokens arrive at once), and the phone's Settings then says the server revoked its access and to join again. On the Devices page, give a device still listed there a rejoin code, not a new join code, so it keeps its speakers; give a device not listed a new join code.
 - **Devices revoked after the backup day** are no longer revoked. Revoke them again on the Devices page.
 - **Snapshots taken since the backup day** drop out of the register, so a later withdrawal will not list them. Tell the data steward, who should note them by hand.
 - **Audit log entries since the backup day.** The restore itself is logged.
