@@ -4,3 +4,4 @@
 *.wav
 *.zip
 /data/
+.env
