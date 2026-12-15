@@ -111,7 +111,7 @@ When an admin leaves, or their passkey may be in someone else's hands, run `admi
 
 `admin roles --id N --role ROLES` replaces an admin's roles with `ROLES` and ends their sessions, so they next sign in with the new roles.
 
-Both are recorded in the audit log. Neither will remove the last admin holding a role, or take that role from them; the command names the role and stops. Invite the replacement first, or, if the server should be left without that role, add `--allow-last`.
+Both are recorded in the audit log, a role change with the roles granted, such as `admin 7: guardian,data-steward`. Neither will remove the last admin holding a role, or take that role from them; the command names the role and stops. Invite the replacement first, or, if the server should be left without that role, add `--allow-last`.
 
 ### Update
 
@@ -120,11 +120,15 @@ Both are recorded in the audit log. Neither will remove the last admin holding a
 3. Run `sudo docker compose pull && sudo docker compose up -d`.
 4. Check `https://rlp.example.org/v1/device` answers 401.
 
+After an update, as after any restart, every admin confirms with a passkey before adding another, because the server holds when a passkey was last used in memory only.
+
 To go back, put the previous digest back in `.env` and run step 3 again.
 
 ## Backups and restore
 
 The server copies its database once when it starts and then every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old. So 30 days after a speaker withdraws, no backup holds them. The Withdrawals page shows that date.
+
+Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session. They age out with the rest, 30 days after they were made.
 
 - **With a bucket** (`RLP_BLOB=s3`), the backups are in the bucket, away from the server.
 - **Without a bucket** (`RLP_BLOB=fs`), the backups are on the server's own disk, under `/data/blobs/backups` in the `data` volume, and are lost with it. Copy them off yourself, for example `sudo docker compose cp backend:/data/blobs/backups ./backups`. Treat each copy as the recordings themselves: keep it encrypted, and delete it after 30 days.

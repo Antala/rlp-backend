@@ -26,12 +26,17 @@ type Invite struct {
 	Roles []string
 }
 
-// CreateInvite records an invitation, made on invitedOn, that, accepted once before expiresAt, creates an admin with these roles.
-func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, invitedOn, expiresAt time.Time) error {
-	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
-		tokenHash, name, strings.Join(roles, ","), day(invitedOn), expiresAt.Unix(),
-	)
+// CreateInvite records an invitation, made on the audit's day, that, accepted once before expiresAt, creates an admin with these roles, and records the audit entry with it.
+func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, expiresAt time.Time, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		if _, err := transaction.ExecContext(ctx,
+			"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
+			tokenHash, name, strings.Join(roles, ","), day(audit.Day), expiresAt.Unix(),
+		); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
 	return err
 }
 
@@ -49,9 +54,9 @@ func (store *Store) Invite(ctx context.Context, tokenHash []byte, now time.Time)
 	return invite, err
 }
 
-// AcceptInvite uses up an invitation and creates its admin with one passkey.
+// AcceptInvite uses up an invitation and creates its admin with one passkey, recording audit's entry for the new admin with it.
 // It fails with ErrUnauthorised for an unknown, accepted or expired invitation.
-func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, credentialID, credential []byte, now time.Time) (AdminID, error) {
+func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, credentialID, credential []byte, now time.Time, audit func(AdminID) Audit) (AdminID, error) {
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (AdminID, error) {
 		var name, roles, invitedOn string
 		err := transaction.QueryRowContext(ctx,
@@ -69,10 +74,12 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 		).Scan(&admin); err != nil {
 			return 0, err
 		}
-		_, err = transaction.ExecContext(ctx,
+		if _, err := transaction.ExecContext(ctx,
 			"INSERT INTO passkeys (credential_id, admin_id, credential, created_on) VALUES (?, ?, ?, ?)", credentialID, admin, string(credential), day(now),
-		)
-		return admin, err
+		); err != nil {
+			return 0, err
+		}
+		return admin, appendAudit(ctx, transaction, audit(admin))
 	})
 }
 
@@ -135,64 +142,56 @@ func (store *Store) Passkeys(ctx context.Context, admin AdminID) ([]Passkey, err
 	})
 }
 
-// AddPasskey gives an admin another passkey, added today.
+// AddPasskey gives an admin another passkey, added on the audit's day, and records the audit entry with it.
 // It fails with ErrUnauthorised for an unknown or removed admin.
-func (store *Store) AddPasskey(ctx context.Context, admin AdminID, credentialID, credential []byte, name string, today time.Time) error {
-	result, err := store.database.ExecContext(ctx,
-		"INSERT INTO passkeys (credential_id, admin_id, credential, name, created_on) SELECT ?, id, ?, ?, ? FROM admins WHERE id = ? AND removed_on IS NULL",
-		credentialID, string(credential), name, day(today), admin,
-	)
-	if err != nil {
-		return err
-	}
-	added, err := result.RowsAffected()
-	if err == nil && added == 0 {
-		return ErrUnauthorised
-	}
+func (store *Store) AddPasskey(ctx context.Context, admin AdminID, credentialID, credential []byte, name string, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx,
+			"INSERT INTO passkeys (credential_id, admin_id, credential, name, created_on) SELECT ?, id, ?, ?, ? FROM admins WHERE id = ? AND removed_on IS NULL",
+			credentialID, string(credential), name, day(audit.Day), admin,
+		)
+		if err != nil {
+			return struct{}{}, err
+		}
+		added, err := result.RowsAffected()
+		if err != nil {
+			return struct{}{}, err
+		}
+		if added == 0 {
+			return struct{}{}, ErrUnauthorised
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
 	return err
 }
 
-// CreateSession records a session, signed in with a passkey at provedAt, that lasts until expiresAt unless it is used before then.
-func (store *Store) CreateSession(ctx context.Context, tokenHash []byte, admin AdminID, provedAt, expiresAt time.Time) error {
+// CreateSession records a session that lasts until expiresAt unless it is used before then.
+func (store *Store) CreateSession(ctx context.Context, tokenHash []byte, admin AdminID, expiresAt time.Time) error {
 	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO admin_sessions (token_hash, admin_id, proved_at, expires_at) VALUES (?, ?, ?, ?)", tokenHash, admin, provedAt.Unix(), expiresAt.Unix(),
+		"INSERT INTO admin_sessions (token_hash, admin_id, expires_at) VALUES (?, ?, ?)", tokenHash, admin, expiresAt.Unix(),
 	)
 	return err
-}
-
-// Session is a signed-in admin, and when a passkey was last used on their session.
-type Session struct {
-	Admin
-	ProvedAt time.Time
 }
 
 // Session finds the admin of a live session and extends it to idle from now.
 // It fails with ErrUnauthorised for an unknown, ended or expired session.
-func (store *Store) Session(ctx context.Context, tokenHash []byte, now time.Time, idle time.Duration) (Session, error) {
-	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (Session, error) {
+func (store *Store) Session(ctx context.Context, tokenHash []byte, now time.Time, idle time.Duration) (Admin, error) {
+	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (Admin, error) {
 		if _, err := transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE expires_at <= ?", now.Unix()); err != nil {
-			return Session{}, err
+			return Admin{}, err
 		}
 		var admin AdminID
-		var provedAt int64
 		err := transaction.QueryRowContext(ctx,
-			"UPDATE admin_sessions SET expires_at = ? WHERE token_hash = ? RETURNING admin_id, proved_at", now.Add(idle).Unix(), tokenHash,
-		).Scan(&admin, &provedAt)
+			"UPDATE admin_sessions SET expires_at = ? WHERE token_hash = ? RETURNING admin_id", now.Add(idle).Unix(), tokenHash,
+		).Scan(&admin)
 		if errors.Is(err, sql.ErrNoRows) {
-			return Session{}, ErrUnauthorised
+			return Admin{}, ErrUnauthorised
 		}
 		if err != nil {
-			return Session{}, err
+			return Admin{}, err
 		}
-		found, err := readAdmin(ctx, transaction, "id", admin)
-		return Session{Admin: found, ProvedAt: time.Unix(provedAt, 0).UTC()}, err
+		return readAdmin(ctx, transaction, "id", admin)
 	})
-}
-
-// ProveSession records that a passkey was used on the session at provedAt.
-func (store *Store) ProveSession(ctx context.Context, tokenHash []byte, provedAt time.Time) error {
-	_, err := store.database.ExecContext(ctx, "UPDATE admin_sessions SET proved_at = ? WHERE token_hash = ?", provedAt.Unix(), tokenHash)
-	return err
 }
 
 func (store *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
@@ -228,9 +227,9 @@ func (store *Store) Admins(ctx context.Context) ([]AdminSummary, error) {
 	})
 }
 
-// RemoveAdmin deletes an admin's passkeys and sessions and takes away their roles, keeping their name for the audit and breach logs.
+// RemoveAdmin deletes an admin's passkeys and sessions and takes away their roles, keeping their name for the audit and breach logs, and records the audit entry with it.
 // It fails with ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with ErrLastHolder when no other admin holds one of their roles.
-func (store *Store) RemoveAdmin(ctx context.Context, admin AdminID, allowLast bool, today time.Time) error {
+func (store *Store) RemoveAdmin(ctx context.Context, admin AdminID, allowLast bool, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		roles, err := currentRoles(ctx, transaction, admin)
 		if err != nil {
@@ -239,21 +238,23 @@ func (store *Store) RemoveAdmin(ctx context.Context, admin AdminID, allowLast bo
 		if err := refuseLastHolder(ctx, transaction, admin, roles, allowLast); err != nil {
 			return struct{}{}, err
 		}
-		if _, err := transaction.ExecContext(ctx, "UPDATE admins SET roles = '', removed_on = ? WHERE id = ?", day(today), admin); err != nil {
+		if _, err := transaction.ExecContext(ctx, "UPDATE admins SET roles = '', removed_on = ? WHERE id = ?", day(audit.Day), admin); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := transaction.ExecContext(ctx, "DELETE FROM passkeys WHERE admin_id = ?", admin); err != nil {
 			return struct{}{}, err
 		}
-		_, err = transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin)
-		return struct{}{}, err
+		if _, err := transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
 	})
 	return err
 }
 
-// SetAdminRoles replaces an admin's roles and ends their sessions, so they next sign in with the new roles.
+// SetAdminRoles replaces an admin's roles and ends their sessions, so they next sign in with the new roles, and records the audit entry with it.
 // It fails with ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with ErrLastHolder when it takes away a role no other admin holds.
-func (store *Store) SetAdminRoles(ctx context.Context, admin AdminID, roles []string, allowLast bool) error {
+func (store *Store) SetAdminRoles(ctx context.Context, admin AdminID, roles []string, allowLast bool, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		current, err := currentRoles(ctx, transaction, admin)
 		if err != nil {
@@ -266,8 +267,10 @@ func (store *Store) SetAdminRoles(ctx context.Context, admin AdminID, roles []st
 		if _, err := transaction.ExecContext(ctx, "UPDATE admins SET roles = ? WHERE id = ?", strings.Join(roles, ","), admin); err != nil {
 			return struct{}{}, err
 		}
-		_, err = transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin)
-		return struct{}{}, err
+		if _, err := transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
 	})
 	return err
 }

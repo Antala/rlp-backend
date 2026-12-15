@@ -16,7 +16,7 @@ func (f *fixture) adminOf(t *testing.T, session string) store.Admin {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return signedIn.Admin
+	return signedIn
 }
 
 func (f *fixture) expectLastAudit(t *testing.T, action, target string) {
@@ -66,16 +66,16 @@ func TestManageSetRolesSignsTheAdminOutAndTheirNextSignInHasTheNewRoles(t *testi
 	passkey, session := f.register(t, f.invite(t, RoleOperator))
 	admin := f.adminOf(t, session)
 
-	if err := SetRoles(t.Context(), f.rows, admin.ID, []Role{RoleGuardian}, false, f.clock.Now()); err != nil {
+	if err := SetRoles(t.Context(), f.rows, admin.ID, []Role{RoleGuardian, RoleDataSteward}, false, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	f.expectLastAudit(t, "admin-roles", adminTarget(admin.ID))
+	f.expectLastAudit(t, "admin-roles", adminTarget(admin.ID)+": guardian,data-steward")
 	expectRedirect(t, f.get(t, "/admin/", session), "/admin/sign-in")
 	signedIn := f.signInWith(t, passkey)
 	expectStatus(t, signedIn, http.StatusOK)
-	if roles := f.adminOf(t, sessionFrom(t, signedIn)).Roles; !slices.Equal(roles, []string{"guardian"}) {
-		t.Errorf("roles = %v, want guardian", roles)
+	if roles := f.adminOf(t, sessionFrom(t, signedIn)).Roles; !slices.Equal(roles, []string{"guardian", "data-steward"}) {
+		t.Errorf("roles = %v, want guardian and data steward", roles)
 	}
 }
 

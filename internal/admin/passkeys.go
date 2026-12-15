@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -15,14 +14,10 @@ import (
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
-const (
-	// freshSignIn is how recently a session must have used a passkey before its admin may add another.
-	freshSignIn      = 5 * time.Minute
-	passkeyNameLimit = 40
-)
+const passkeyNameLimit = 40
 
-func (server *Server) fresh(session store.Session) bool {
-	return server.now().Before(session.ProvedAt.Add(freshSignIn))
+func (server *Server) fresh(session session) bool {
+	return server.proofs.fresh(session.hash, server.now())
 }
 
 func writeStale(response http.ResponseWriter) {
@@ -52,7 +47,7 @@ func (server *Server) passkeys(response http.ResponseWriter, request *http.Reque
 }
 
 // newPasskeyPage sends an admin whose sign-in is no longer fresh to confirm it is them first.
-func (server *Server) newPasskeyPage(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) newPasskeyPage(response http.ResponseWriter, request *http.Request, session session) {
 	if !server.fresh(session) {
 		http.Redirect(response, request, "/admin/passkeys/confirm", http.StatusSeeOther)
 		return
@@ -60,7 +55,7 @@ func (server *Server) newPasskeyPage(response http.ResponseWriter, request *http
 	server.render(response, http.StatusOK, "passkey-new", view{Title: "Add a passkey", Admin: &session.Admin, Script: true})
 }
 
-func (server *Server) beginAddPasskey(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) beginAddPasskey(response http.ResponseWriter, request *http.Request, session session) {
 	if !server.fresh(session) {
 		writeStale(response)
 		return
@@ -100,7 +95,7 @@ func (server *Server) beginAddPasskey(response http.ResponseWriter, request *htt
 }
 
 // finishAddPasskey checks the new passkey against the ceremony this admin began, then stores it under its name.
-func (server *Server) finishAddPasskey(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) finishAddPasskey(response http.ResponseWriter, request *http.Request, session session) {
 	if !server.fresh(session) {
 		writeStale(response)
 		return
@@ -131,7 +126,8 @@ func (server *Server) finishAddPasskey(response http.ResponseWriter, request *ht
 		return
 	}
 
-	err = server.rows.AddPasskey(request.Context(), session.ID, created.ID, encoded, started.passkeyName, server.today())
+	added := store.Audit{Admin: session.ID, Action: "passkey-add", Target: adminTarget(session.ID), Day: server.today()}
+	err = server.rows.AddPasskey(request.Context(), session.ID, created.ID, encoded, started.passkeyName, added)
 	if errors.Is(err, store.ErrUnauthorised) {
 		writeJSONError(response, http.StatusUnauthorized, "signed_out", "You are signed out. Sign in again.")
 		return
@@ -140,18 +136,14 @@ func (server *Server) finishAddPasskey(response http.ResponseWriter, request *ht
 		writeCeremonyFailure(response, err)
 		return
 	}
-	if err := server.audit(request.Context(), session.ID, "passkey-add", adminTarget(session.ID)); err != nil {
-		writeCeremonyFailure(response, err)
-		return
-	}
 	writeJSON(response, http.StatusOK, map[string]string{"location": "/admin/passkeys"})
 }
 
-func (server *Server) confirmPage(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) confirmPage(response http.ResponseWriter, request *http.Request, session session) {
 	server.render(response, http.StatusOK, "passkey-confirm", view{Title: "Confirm it is you", Admin: &session.Admin, Script: true})
 }
 
-func (server *Server) beginConfirm(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) beginConfirm(response http.ResponseWriter, request *http.Request, session session) {
 	user, err := userFrom(session.Admin)
 	if err != nil {
 		writeCeremonyFailure(response, err)
@@ -171,7 +163,7 @@ func (server *Server) beginConfirm(response http.ResponseWriter, request *http.R
 }
 
 // finishConfirm checks the passkey's signature against the ceremony this admin began, then counts the session as freshly signed in.
-func (server *Server) finishConfirm(response http.ResponseWriter, request *http.Request, session store.Session) {
+func (server *Server) finishConfirm(response http.ResponseWriter, request *http.Request, session session) {
 	parsed, err := protocol.ParseCredentialRequestResponseBody(http.MaxBytesReader(response, request.Body, ceremonyBodyLimit))
 	if err != nil {
 		writeJSONError(response, http.StatusBadRequest, "bad_passkey", "The passkey response could not be read.")
@@ -202,10 +194,6 @@ func (server *Server) finishConfirm(response http.ResponseWriter, request *http.
 		writeCeremonyFailure(response, err)
 		return
 	}
-	hash, _ := sessionHash(request)
-	if err := server.rows.ProveSession(request.Context(), hash, server.now()); err != nil {
-		writeCeremonyFailure(response, err)
-		return
-	}
+	server.proofs.prove(session.hash, server.now())
 	writeJSON(response, http.StatusOK, map[string]string{"location": "/admin/passkeys/new"})
 }

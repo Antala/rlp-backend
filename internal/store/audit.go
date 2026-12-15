@@ -14,11 +14,23 @@ type AuditEntry struct {
 	Target string
 }
 
+// Audit is an action for the audit log, taken on Day. An Admin of 0 is the command line.
+type Audit struct {
+	Admin  AdminID
+	Action string
+	Target string
+	Day    time.Time
+}
+
 // AppendAudit adds an action, taken today, to the append-only audit log. An admin of 0 is the command line.
 func (store *Store) AppendAudit(ctx context.Context, admin AdminID, action, target string, today time.Time) error {
-	_, err := store.database.ExecContext(ctx,
+	return appendAudit(ctx, store.database, Audit{Admin: admin, Action: action, Target: target, Day: today})
+}
+
+func appendAudit(ctx context.Context, database querier, audit Audit) error {
+	_, err := database.ExecContext(ctx,
 		"INSERT INTO audit_log (on_day, admin_id, action, target) VALUES (?, ?, ?, ?)",
-		day(today), sql.Null[AdminID]{V: admin, Valid: admin != 0}, action, target,
+		day(audit.Day), sql.Null[AdminID]{V: audit.Admin, Valid: audit.Admin != 0}, audit.Action, audit.Target,
 	)
 	return err
 }

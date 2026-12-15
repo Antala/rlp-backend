@@ -226,12 +226,14 @@ func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminI
 	}
 	token := output[strings.LastIndex(output, "/")+1 : len(output)-1]
 	rows := openRows(t, env)
-	admin, err := rows.AcceptInvite(context.Background(), credential.Hash(token), []byte(name), []byte("passkey "+name), []byte(`{}`), time.Now())
+	admin, err := rows.AcceptInvite(context.Background(), credential.Hash(token), []byte(name), []byte("passkey "+name), []byte(`{}`), time.Now(), func(admin store.AdminID) store.Audit {
+		return store.Audit{Admin: admin, Action: "passkey-registered", Target: "made-up target", Day: time.Now()}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	session := []byte("session " + name)
-	if err := rows.CreateSession(context.Background(), session, admin, time.Now(), time.Now().Add(time.Hour)); err != nil {
+	if err := rows.CreateSession(context.Background(), session, admin, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return admin, session
@@ -352,7 +354,7 @@ func TestAdminRolesReplacesTheRolesSignsTheAdminOutAndIsAudited(t *testing.T) {
 	if err != nil || !slices.Equal(found.Roles, []string{"guardian"}) {
 		t.Errorf("admin = %+v (%v), want guardian only", found, err)
 	}
-	if entry := lastAudit(t, rows); entry.Action != "admin-roles" || entry.Target != "admin "+id || entry.Admin != "" {
+	if entry := lastAudit(t, rows); entry.Action != "admin-roles" || entry.Target != "admin "+id+": guardian" || entry.Admin != "" {
 		t.Errorf("audit entry %+v", entry)
 	}
 }

@@ -61,12 +61,19 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { rows.Close() })
 
 	f := &fixture{rows: rows, clock: &clock{now: start}, log: &bytes.Buffer{}}
+	f.restart(t)
+	return f
+}
+
+// restart replaces the server with a new one on the same database, as a restarted process would be.
+func (f *fixture) restart(t *testing.T) {
+	t.Helper()
 	dashboardURL, err := url.Parse(origin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.server, err = New(Config{
-		Rows:      rows,
+		Rows:      f.rows,
 		Logger:    httplog.New(f.log),
 		Now:       f.clock.Now,
 		URL:       dashboardURL,
@@ -80,7 +87,6 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f
 }
 
 type request struct {
@@ -142,23 +148,24 @@ func (f *fixture) post(t *testing.T, path, session string, form url.Values) *htt
 func (f *fixture) invite(t *testing.T, roles ...Role) string {
 	t.Helper()
 	token := newInviteToken()
-	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now(), f.clock.Now().Add(inviteLifetime)); err != nil {
+	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now().Add(inviteLifetime), store.Audit{Action: "admin-invite", Target: "Made-up Admin", Day: f.clock.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return token
 }
 
 // signIn creates an admin with roles and a session directly in the store, and returns the session's cookie value.
+// The server has seen no passkey used on the session, so it is not fresh.
 func (f *fixture) signIn(t *testing.T, roles ...Role) string {
 	t.Helper()
 	invite := f.invite(t, roles...)
 	handle := newInviteToken()
-	admin, err := f.rows.AcceptInvite(context.Background(), credential.Hash(invite), []byte(handle), []byte(handle), []byte(`{}`), f.clock.Now())
+	admin, err := f.rows.AcceptInvite(context.Background(), credential.Hash(invite), []byte(handle), []byte(handle), []byte(`{}`), f.clock.Now(), f.server.registration)
 	if err != nil {
 		t.Fatal(err)
 	}
 	session := newSessionToken()
-	if err := f.rows.CreateSession(context.Background(), credential.Hash(session), admin, f.clock.Now(), f.clock.Now().Add(sessionIdleLimit)); err != nil {
+	if err := f.rows.CreateSession(context.Background(), credential.Hash(session), admin, f.clock.Now().Add(sessionIdleLimit)); err != nil {
 		t.Fatal(err)
 	}
 	return session
