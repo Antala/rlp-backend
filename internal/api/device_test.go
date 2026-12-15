@@ -95,6 +95,25 @@ func TestDeviceGetRefusesAMissingMalformedOrUnknownToken(t *testing.T) {
 	}
 }
 
+func TestDeviceFailedAuthenticationsAreLimitedTo10AMinuteInTotal(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	unknown := request{method: http.MethodGet, path: "/v1/device", token: credential.NewDeviceToken()}
+	for range 10 {
+		expectError(t, f.do(t, unknown), http.StatusUnauthorized, "unauthorised", "")
+	}
+
+	response := f.do(t, unknown)
+
+	expectError(t, response, http.StatusTooManyRequests, "rate_limited", "")
+	if retry := response.Header().Get("Retry-After"); retry != "6" {
+		t.Errorf("Retry-After = %q, want 6", retry)
+	}
+	expectStatus(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusNoContent)
+	f.clock.Advance(6 * time.Second)
+	expectError(t, f.do(t, unknown), http.StatusUnauthorized, "unauthorised", "")
+}
+
 func TestDeviceDeleteRevokesTheToken(t *testing.T) {
 	f := newFixture(t)
 	token := f.device(t)

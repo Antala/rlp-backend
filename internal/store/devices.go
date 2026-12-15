@@ -72,13 +72,21 @@ func (store *Store) Redeem(ctx context.Context, codeHash, tokenHash []byte, now 
 // It fails with ErrUnauthorised for an unknown or revoked token.
 func (store *Store) Authenticate(ctx context.Context, tokenHash []byte, today time.Time) (DeviceID, error) {
 	var device DeviceID
+	var lastSeen sql.NullString
 	err := store.database.QueryRowContext(ctx,
-		"UPDATE devices SET last_seen_on = ?1 WHERE token_hash = ?2 AND revoked_on IS NULL RETURNING id",
-		day(today), tokenHash,
-	).Scan(&device)
+		"SELECT id, last_seen_on FROM devices WHERE token_hash = ? AND revoked_on IS NULL", tokenHash,
+	).Scan(&device, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrUnauthorised
 	}
+	if err != nil {
+		return 0, err
+	}
+	if lastSeen.String == day(today) {
+		return device, nil
+	}
+
+	_, err = store.database.ExecContext(ctx, "UPDATE devices SET last_seen_on = ? WHERE id = ?", day(today), device)
 	return device, err
 }
 

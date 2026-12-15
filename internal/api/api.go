@@ -31,7 +31,8 @@ type Server struct {
 	routes  *http.ServeMux
 	handler http.Handler
 
-	redemptions *rate.Limiter
+	redemptions           *rate.Limiter
+	failedAuthentications *rate.Limiter
 
 	limitersMutex sync.Mutex
 	limiters      map[store.DeviceID]*rate.Limiter
@@ -42,13 +43,14 @@ type Server struct {
 
 func New(config Config) *Server {
 	server := &Server{
-		rows:        config.Rows,
-		blobs:       config.Blobs,
-		logger:      config.Logger,
-		now:         config.Now,
-		routes:      http.NewServeMux(),
-		redemptions: rate.NewLimiter(rate.Every(6*time.Second), 10),
-		limiters:    map[store.DeviceID]*rate.Limiter{},
+		rows:                  config.Rows,
+		blobs:                 config.Blobs,
+		logger:                config.Logger,
+		now:                   config.Now,
+		routes:                http.NewServeMux(),
+		redemptions:           rate.NewLimiter(rate.Every(6*time.Second), 10),
+		failedAuthentications: rate.NewLimiter(rate.Every(6*time.Second), 10),
+		limiters:              map[store.DeviceID]*rate.Limiter{},
 	}
 	server.routes.HandleFunc("POST /v1/enrolments/redeem", server.redeem)
 	server.routes.HandleFunc("GET /v1/device", server.authenticated(server.checkDevice))

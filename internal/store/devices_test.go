@@ -78,6 +78,26 @@ func TestAuthenticateFindsTheDeviceAndRecordsTheDay(t *testing.T) {
 	}
 }
 
+func TestAuthenticateWritesTheLastSeenDayOnlyWhenItChanges(t *testing.T) {
+	store := openStore(t)
+	createDevice(t, store, "Phone 1")
+	if _, err := store.database.Exec(`
+		CREATE TABLE device_updates (day TEXT);
+		CREATE TRIGGER device_updated AFTER UPDATE ON devices BEGIN INSERT INTO device_updates VALUES (new.last_seen_on); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, day := range []time.Time{today.AddDate(0, 0, 1), today.AddDate(0, 0, 1), today.AddDate(0, 0, 2)} {
+		if _, err := store.Authenticate(context.Background(), []byte("Phone 1"), day); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if updates := count(t, store, "SELECT count(*) FROM device_updates"); updates != 2 {
+		t.Errorf("%d updates, want one per new day", updates)
+	}
+}
+
 func TestAuthenticateRefusesAnUnknownToken(t *testing.T) {
 	store := openStore(t)
 	createDevice(t, store, "Phone 1")
