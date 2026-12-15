@@ -1,0 +1,144 @@
+// Package backup keeps a daily copy of the database in the blob store for 30 days, and restores one.
+package backup
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Antala/rlp-backend/internal/blob"
+)
+
+// ErrNoBackup is a restore of a day that has no backup.
+var ErrNoBackup = errors.New("backup: no backup for that day")
+
+const prefix = "backups/"
+
+// Copier writes a consistent copy of the database to a new file.
+type Copier interface {
+	CopyTo(ctx context.Context, path string) error
+}
+
+func key(day string) string {
+	return prefix + day + ".sqlite"
+}
+
+// dayOf is the day a backup key names, or false for any other key.
+func dayOf(key string) (time.Time, bool) {
+	name, found := strings.CutPrefix(key, prefix)
+	if !found {
+		return time.Time{}, false
+	}
+	name, found = strings.CutSuffix(name, ".sqlite")
+	if !found {
+		return time.Time{}, false
+	}
+	day, err := time.Parse(time.DateOnly, name)
+	return day, err == nil
+}
+
+// Take stores a copy of the database as today's backup, replacing any taken earlier today.
+// The copy is written to directory first, so directory must be writable and hold room for it.
+func Take(ctx context.Context, rows Copier, blobs blob.Store, directory string, today time.Time) error {
+	temporary, err := os.MkdirTemp(directory, ".backup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temporary)
+
+	copied := filepath.Join(temporary, "rlp.sqlite")
+	if err := rows.CopyTo(ctx, copied); err != nil {
+		return err
+	}
+	file, err := os.Open(copied)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return blobs.Put(ctx, key(today.UTC().Format(time.DateOnly)), file)
+}
+
+// Prune deletes the backups taken 30 or more days before today, so that a withdrawal leaves every backup within 30 days.
+func Prune(ctx context.Context, blobs blob.Store, today time.Time) error {
+	keys, err := blobs.List(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	oldest := today.UTC().Truncate(24*time.Hour).AddDate(0, 0, -29)
+
+	for _, key := range keys {
+		day, ok := dayOf(key)
+		if !ok || !day.Before(oldest) {
+			continue
+		}
+		if err := blobs.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Days lists the days that have a backup, oldest first.
+func Days(ctx context.Context, blobs blob.Store) ([]string, error) {
+	keys, err := blobs.List(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	days := []string{}
+	for _, key := range keys {
+		if day, ok := dayOf(key); ok {
+			days = append(days, day.Format(time.DateOnly))
+		}
+	}
+	return days, nil
+}
+
+// Restore replaces the database at path with the backup of day, a date such as 2026-12-14, discarding the database's write-ahead log.
+// Nothing may have the database open. The restored database holds no withdrawal made after its day until they are replayed.
+func Restore(ctx context.Context, blobs blob.Store, day string, path string) error {
+	if _, err := time.Parse(time.DateOnly, day); err != nil {
+		return ErrNoBackup
+	}
+	backup, err := blobs.Open(ctx, key(day))
+	if errors.Is(err, blob.ErrNotFound) {
+		return ErrNoBackup
+	}
+	if err != nil {
+		return err
+	}
+	defer backup.Close()
+
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".restore-*.sqlite")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	if err := write(temporary, backup); err != nil {
+		return err
+	}
+
+	// A log left from the replaced database would be applied to the restored one.
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Rename(temporary.Name(), path)
+}
+
+func write(file *os.File, content io.Reader) error {
+	if _, err := io.Copy(file, content); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return err
+	}
+	return file.Close()
+}

@@ -1,0 +1,244 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/recordtest"
+	"github.com/Antala/rlp-backend/internal/store"
+)
+
+var today = time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+type fixture struct {
+	directory string
+	rows      *store.Store
+	blobs     *blob.FS
+	device    store.DeviceID
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	directory := t.TempDir()
+	rows := open(t, filepath.Join(directory, "rlp.sqlite"))
+	device, err := rows.CreateDevice(context.Background(), "Phone 1", []byte("token hash"), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{directory: directory, rows: rows, blobs: blob.NewFS(filepath.Join(directory, "blobs")), device: device}
+}
+
+func open(t *testing.T, path string) *store.Store {
+	t.Helper()
+	rows, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rows.Close() })
+	return rows
+}
+
+// givenSpeaker stores a made-up speaker and returns their id.
+func (f fixture) givenSpeaker(t *testing.T) string {
+	t.Helper()
+	speaker := recordtest.Speaker()
+	if _, err := f.rows.PutSpeaker(context.Background(), f.device, speaker, today); err != nil {
+		t.Fatal(err)
+	}
+	return speaker.Speaker
+}
+
+func (f fixture) keys(t *testing.T) []string {
+	t.Helper()
+	keys, err := f.blobs.List(context.Background(), "backups/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+func (f fixture) put(t *testing.T, key string) {
+	t.Helper()
+	if err := f.blobs.Put(context.Background(), key, bytes.NewReader(nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func holds(t *testing.T, rows *store.Store, speaker string) bool {
+	t.Helper()
+	contents, err := rows.Contents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(contents.Speakers, func(held store.SpeakerContent) bool { return held.Row.Speaker == speaker })
+}
+
+func TestTakeStoresTodaysCopyOfTheDatabase(t *testing.T) {
+	f := newFixture(t)
+	speaker := f.givenSpeaker(t)
+
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+
+	if keys := f.keys(t); !slices.Equal(keys, []string{"backups/2026-12-15.sqlite"}) {
+		t.Fatalf("backups = %v, want today's", keys)
+	}
+	restored := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored); err != nil {
+		t.Fatal(err)
+	}
+	if !holds(t, open(t, restored), speaker) {
+		t.Error("the backup does not hold the speaker")
+	}
+}
+
+func TestTakeLeavesNoCopyBehind(t *testing.T) {
+	f := newFixture(t)
+
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(f.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != "blobs" && !slices.Contains([]string{"rlp.sqlite", "rlp.sqlite-wal", "rlp.sqlite-shm"}, entry.Name()) {
+			t.Errorf("left %s behind", entry.Name())
+		}
+	}
+}
+
+func TestTakeTwiceInADayReplacesTheFirst(t *testing.T) {
+	f := newFixture(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	speaker := f.givenSpeaker(t)
+
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored); err != nil {
+		t.Fatal(err)
+	}
+	if !holds(t, open(t, restored), speaker) {
+		t.Error("the second backup did not replace the first")
+	}
+}
+
+func TestPruneDeletesBackupsThirtyDaysOld(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "backups/2026-11-14.sqlite")
+	f.put(t, "backups/2026-11-15.sqlite")
+	f.put(t, "backups/2026-11-16.sqlite")
+	f.put(t, "backups/2026-12-15.sqlite")
+
+	if err := Prune(context.Background(), f.blobs, today); err != nil {
+		t.Fatal(err)
+	}
+
+	if keys := f.keys(t); !slices.Equal(keys, []string{"backups/2026-11-16.sqlite", "backups/2026-12-15.sqlite"}) {
+		t.Errorf("backups = %v, want those from the last 30 days", keys)
+	}
+}
+
+func TestPruneLeavesWhatItDidNotName(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "backups/notes.txt")
+
+	if err := Prune(context.Background(), f.blobs, today); err != nil {
+		t.Fatal(err)
+	}
+
+	if keys := f.keys(t); !slices.Equal(keys, []string{"backups/notes.txt"}) {
+		t.Errorf("backups = %v, want notes.txt kept", keys)
+	}
+}
+
+func TestDaysListsEachBackupOldestFirst(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "backups/2026-12-15.sqlite")
+	f.put(t, "backups/2026-12-14.sqlite")
+	f.put(t, "backups/notes.txt")
+
+	days, err := Days(context.Background(), f.blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(days, []string{"2026-12-14", "2026-12-15"}) {
+		t.Errorf("days = %v, want 2026-12-14 and 2026-12-15", days)
+	}
+}
+
+func TestRestoreReplacesTheDatabaseAndDiscardsItsLog(t *testing.T) {
+	f := newFixture(t)
+	backedUp := f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	current, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Close()
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.WriteFile(path+suffix, []byte("stale"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", path); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s kept: %v", suffix, err)
+		}
+	}
+	if !holds(t, open(t, path), backedUp) {
+		t.Error("the restored database does not hold the backed-up speaker")
+	}
+}
+
+func TestRestoreOfAMissingDayLeavesTheDatabase(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := os.WriteFile(path, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Restore(context.Background(), f.blobs, "2026-12-14", path)
+
+	if !errors.Is(err, ErrNoBackup) {
+		t.Errorf("error = %v, want ErrNoBackup", err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "current" {
+		t.Error("the database was changed")
+	}
+}
+
+func TestRestoreRefusesADayThatIsNotADate(t *testing.T) {
+	f := newFixture(t)
+
+	err := Restore(context.Background(), f.blobs, "../rlp", filepath.Join(t.TempDir(), "rlp.sqlite"))
+
+	if !errors.Is(err, ErrNoBackup) {
+		t.Errorf("error = %v, want ErrNoBackup", err)
+	}
+}
