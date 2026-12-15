@@ -2,7 +2,11 @@
 
 Upload server for the Refugee Language Project. Phones running [rlp-app](https://github.com/Antala/rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](https://github.com/Antala/rlp-asr). Templates for consent, stewardship and the decisions a community makes first are in [rlp-docs](https://github.com/Antala/rlp-docs).
 
-To run it for a community, follow [`docs/deploy.md`](docs/deploy.md): Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway.
+## Documentation
+
+- **Running the server:** [`docs/deploy.md`](docs/deploy.md), for whoever runs it for a community: Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway; updates, backups and restore.
+- **Using the dashboard:** [`docs/dashboard-guide.md`](docs/dashboard-guide.md), for operators, data stewards, privacy officers and guardians.
+- **The device API:** [`docs/api.md`](docs/api.md), for developers of the app and the server.
 
 ## Run
 
@@ -34,7 +38,7 @@ Label a device with something like "Phone 3", never a person's name.
 
 ## Dashboard
 
-The dashboard shows what the server holds in aggregate, and lets each role do its own job. It never shows recording text, audio or a list of speakers; the only speaker numbers on it are those of withdrawals.
+The dashboard shows what the server holds in aggregate, and lets each role do its own job; [`docs/dashboard-guide.md`](docs/dashboard-guide.md) walks through each page. It never shows recording text, audio or a list of speakers; the only speaker numbers on it are those of withdrawals.
 
 | Page | operator | data-steward | privacy-officer | guardian |
 |---|---|---|---|---|
