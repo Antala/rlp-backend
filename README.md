@@ -16,7 +16,7 @@ go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a
 go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
 ```
 
-A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only, every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
+A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
 
 | Variable | Meaning |
 |---|---|
