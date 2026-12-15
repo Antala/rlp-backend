@@ -15,15 +15,29 @@ const inviteLifetime = 24 * time.Hour
 // It is the only way to create an admin, so no admin can grant a role through the dashboard.
 func Invite(ctx context.Context, rows *store.Store, name string, roles []Role, dashboard *url.URL, now time.Time) (string, error) {
 	token := newInviteToken()
-	names := make([]string, len(roles))
-	for index, role := range roles {
-		names[index] = string(role)
-	}
-	if err := rows.CreateInvite(ctx, name, names, credential.Hash(token), now.Add(inviteLifetime)); err != nil {
+	if err := rows.CreateInvite(ctx, name, roleNames(roles), credential.Hash(token), now.UTC(), now.Add(inviteLifetime)); err != nil {
 		return "", err
 	}
 	if err := rows.AppendAudit(ctx, 0, "admin-invite", name, now.UTC()); err != nil {
 		return "", err
 	}
 	return dashboard.JoinPath("admin", "invite", token).String(), nil
+}
+
+// Remove deletes an admin's passkeys and sessions, so their next request is signed out, and records it in the audit log.
+// It fails with store.ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with store.ErrLastHolder when no other admin holds one of their roles.
+func Remove(ctx context.Context, rows *store.Store, admin store.AdminID, allowLast bool, now time.Time) error {
+	if err := rows.RemoveAdmin(ctx, admin, allowLast, now.UTC()); err != nil {
+		return err
+	}
+	return rows.AppendAudit(ctx, 0, "admin-remove", adminTarget(admin), now.UTC())
+}
+
+// SetRoles replaces an admin's roles and ends their sessions, so they next sign in with the new roles, and records it in the audit log.
+// It fails with store.ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with store.ErrLastHolder when it takes away a role no other admin holds.
+func SetRoles(ctx context.Context, rows *store.Store, admin store.AdminID, roles []Role, allowLast bool, now time.Time) error {
+	if err := rows.SetAdminRoles(ctx, admin, roleNames(roles), allowLast); err != nil {
+		return err
+	}
+	return rows.AppendAudit(ctx, 0, "admin-roles", adminTarget(admin), now.UTC())
 }

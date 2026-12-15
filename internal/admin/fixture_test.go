@@ -142,7 +142,7 @@ func (f *fixture) post(t *testing.T, path, session string, form url.Values) *htt
 func (f *fixture) invite(t *testing.T, roles ...Role) string {
 	t.Helper()
 	token := newInviteToken()
-	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now().Add(inviteLifetime)); err != nil {
+	if err := f.rows.CreateInvite(context.Background(), "Made-up Admin", roleNames(roles), credential.Hash(token), f.clock.Now(), f.clock.Now().Add(inviteLifetime)); err != nil {
 		t.Fatal(err)
 	}
 	return token
@@ -162,14 +162,6 @@ func (f *fixture) signIn(t *testing.T, roles ...Role) string {
 		t.Fatal(err)
 	}
 	return session
-}
-
-func roleNames(roles []Role) []string {
-	names := make([]string, len(roles))
-	for index, role := range roles {
-		names[index] = string(role)
-	}
-	return names
 }
 
 func expectStatus(t *testing.T, response *httptest.ResponseRecorder, status int) {

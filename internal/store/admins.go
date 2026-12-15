@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,11 +26,11 @@ type Invite struct {
 	Roles []string
 }
 
-// CreateInvite records an invitation that, accepted once before expiresAt, creates an admin with these roles.
-func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, expiresAt time.Time) error {
+// CreateInvite records an invitation, made on invitedOn, that, accepted once before expiresAt, creates an admin with these roles.
+func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, invitedOn, expiresAt time.Time) error {
 	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO admin_invites (token_hash, name, roles, expires_at) VALUES (?, ?, ?, ?)",
-		tokenHash, name, strings.Join(roles, ","), expiresAt.Unix(),
+		"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
+		tokenHash, name, strings.Join(roles, ","), day(invitedOn), expiresAt.Unix(),
 	)
 	return err
 }
@@ -51,10 +53,10 @@ func (store *Store) Invite(ctx context.Context, tokenHash []byte, now time.Time)
 // It fails with ErrUnauthorised for an unknown, accepted or expired invitation.
 func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, credentialID, credential []byte, now time.Time) (AdminID, error) {
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (AdminID, error) {
-		var name, roles string
+		var name, roles, invitedOn string
 		err := transaction.QueryRowContext(ctx,
-			"DELETE FROM admin_invites WHERE token_hash = ? AND expires_at > ? RETURNING name, roles", tokenHash, now.Unix(),
-		).Scan(&name, &roles)
+			"DELETE FROM admin_invites WHERE token_hash = ? AND expires_at > ? RETURNING name, roles, invited_on", tokenHash, now.Unix(),
+		).Scan(&name, &roles, &invitedOn)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrUnauthorised
 		}
@@ -63,7 +65,7 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 		}
 		var admin AdminID
 		if err := transaction.QueryRowContext(ctx,
-			"INSERT INTO admins (name, roles, user_handle, created_on) VALUES (?, ?, ?, ?) RETURNING id", name, roles, userHandle, day(now),
+			"INSERT INTO admins (name, roles, user_handle, created_on, invited_on) VALUES (?, ?, ?, ?, ?) RETURNING id", name, roles, userHandle, day(now), invitedOn,
 		).Scan(&admin); err != nil {
 			return 0, err
 		}
@@ -74,7 +76,7 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 	})
 }
 
-// AdminByUserHandle fails with ErrUnauthorised when no admin has the handle.
+// AdminByUserHandle fails with ErrUnauthorised when no admin has the handle, or its admin was removed.
 func (store *Store) AdminByUserHandle(ctx context.Context, userHandle []byte) (Admin, error) {
 	return readAdmin(ctx, store.database, "user_handle", userHandle)
 }
@@ -83,7 +85,7 @@ func readAdmin(ctx context.Context, database querier, column string, value any) 
 	var admin Admin
 	var roles string
 	err := database.QueryRowContext(ctx,
-		"SELECT id, name, roles, user_handle FROM admins WHERE "+column+" = ?", value,
+		"SELECT id, name, roles, user_handle FROM admins WHERE "+column+" = ? AND removed_on IS NULL", value,
 	).Scan(&admin.ID, &admin.Name, &roles, &admin.UserHandle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Admin{}, ErrUnauthorised
@@ -146,4 +148,117 @@ func (store *Store) Session(ctx context.Context, tokenHash []byte, now time.Time
 func (store *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	_, err := store.database.ExecContext(ctx, "DELETE FROM admin_sessions WHERE token_hash = ?", tokenHash)
 	return err
+}
+
+var (
+	ErrAdminUnknown = errors.New("store: no such admin")
+	ErrLastHolder   = errors.New("store: no other admin holds the role")
+)
+
+// AdminSummary is an admin as the command line lists them. InvitedOn is a YYYY-MM-DD day.
+type AdminSummary struct {
+	ID        AdminID
+	Name      string
+	Roles     []string
+	InvitedOn string
+}
+
+// Admins lists every admin who has not been removed, in the order they joined.
+func (store *Store) Admins(ctx context.Context) ([]AdminSummary, error) {
+	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admins WHERE removed_on IS NULL ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	return scanAll(rows, func(rows *sql.Rows) (AdminSummary, error) {
+		var admin AdminSummary
+		var roles string
+		err := rows.Scan(&admin.ID, &admin.Name, &roles, &admin.InvitedOn)
+		admin.Roles = strings.Split(roles, ",")
+		return admin, err
+	})
+}
+
+// RemoveAdmin deletes an admin's passkeys and sessions and takes away their roles, keeping their name for the audit and breach logs.
+// It fails with ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with ErrLastHolder when no other admin holds one of their roles.
+func (store *Store) RemoveAdmin(ctx context.Context, admin AdminID, allowLast bool, today time.Time) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		roles, err := currentRoles(ctx, transaction, admin)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if err := refuseLastHolder(ctx, transaction, admin, roles, allowLast); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := transaction.ExecContext(ctx, "UPDATE admins SET roles = '', removed_on = ? WHERE id = ?", day(today), admin); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := transaction.ExecContext(ctx, "DELETE FROM passkeys WHERE admin_id = ?", admin); err != nil {
+			return struct{}{}, err
+		}
+		_, err = transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin)
+		return struct{}{}, err
+	})
+	return err
+}
+
+// SetAdminRoles replaces an admin's roles and ends their sessions, so they next sign in with the new roles.
+// It fails with ErrAdminUnknown for an unknown or removed admin, and, unless allowLast, with ErrLastHolder when it takes away a role no other admin holds.
+func (store *Store) SetAdminRoles(ctx context.Context, admin AdminID, roles []string, allowLast bool) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		current, err := currentRoles(ctx, transaction, admin)
+		if err != nil {
+			return struct{}{}, err
+		}
+		taken := slices.DeleteFunc(current, func(role string) bool { return slices.Contains(roles, role) })
+		if err := refuseLastHolder(ctx, transaction, admin, taken, allowLast); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := transaction.ExecContext(ctx, "UPDATE admins SET roles = ? WHERE id = ?", strings.Join(roles, ","), admin); err != nil {
+			return struct{}{}, err
+		}
+		_, err = transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE admin_id = ?", admin)
+		return struct{}{}, err
+	})
+	return err
+}
+
+// currentRoles fails with ErrAdminUnknown for an unknown or removed admin.
+func currentRoles(ctx context.Context, transaction *sql.Tx, admin AdminID) ([]string, error) {
+	var roles string
+	err := transaction.QueryRowContext(ctx, "SELECT roles FROM admins WHERE id = ? AND removed_on IS NULL", admin).Scan(&roles)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAdminUnknown
+	}
+	return strings.Split(roles, ","), err
+}
+
+// refuseLastHolder fails with ErrLastHolder, naming the role, when no admin but this one holds one of the roles being taken from them.
+func refuseLastHolder(ctx context.Context, transaction *sql.Tx, admin AdminID, taken []string, allowLast bool) error {
+	if allowLast {
+		return nil
+	}
+	rows, err := transaction.QueryContext(ctx, "SELECT roles FROM admins WHERE id != ? AND removed_on IS NULL", admin)
+	if err != nil {
+		return err
+	}
+	others, err := scanAll(rows, func(rows *sql.Rows) (string, error) {
+		var roles string
+		err := rows.Scan(&roles)
+		return roles, err
+	})
+	if err != nil {
+		return err
+	}
+	held := map[string]bool{}
+	for _, roles := range others {
+		for role := range strings.SplitSeq(roles, ",") {
+			held[role] = true
+		}
+	}
+	for _, role := range taken {
+		if !held[role] {
+			return fmt.Errorf("%w: %s", ErrLastHolder, role)
+		}
+	}
+	return nil
 }
