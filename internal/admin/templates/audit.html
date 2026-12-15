@@ -1,0 +1,11 @@
+{{define "content"}}
+<p class="hint">The latest 500 actions, newest first. Entries cannot be changed or deleted.</p>
+<table>
+<thead><tr><th scope="col">Day</th><th scope="col">By</th><th scope="col">Action</th><th scope="col">Target</th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.Day}}</th><td>{{or .Admin "command line"}}</td><td>{{.Action}}</td><td>{{.Target}}</td></tr>
+{{else}}<tr><td colspan="4">Nothing yet</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}

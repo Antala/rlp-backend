@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Refugee Language Project</title>
+<link rel="stylesheet" href="/admin/static/admin.css">
+{{if .Script}}<script src="/admin/static/passkey.js" defer></script>{{end}}
+</head>
+<body>
+<header>
+<p class="project">Refugee Language Project</p>
+{{with .Admin}}
+<nav>
+{{range $.Navigation}}<a href="{{.Path}}">{{.Title}}</a>
+{{end}}
+</nav>
+<form method="post" action="/admin/sign-out" class="sign-out"><span>{{.Name}} ({{join .Roles ", "}})</span> <button type="submit">Sign out</button></form>
+{{end}}
+</header>
+<main>
+<h1>{{.Title}}</h1>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>

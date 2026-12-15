@@ -1,0 +1,6 @@
+{{define "content"}}
+<p>In the app, open Settings, then Server, and scan this code, or paste the text under it. It works once, within an hour, and is not shown again.</p>
+<img id="join-qr" src="{{.Content.Image}}" alt="QR code holding the join text" width="296" height="296">
+<pre id="join-text">{{.Content.Text}}</pre>
+<p><a href="/admin/devices">Back to devices</a></p>
+{{end}}

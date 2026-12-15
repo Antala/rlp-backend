@@ -1,0 +1,12 @@
+{{define "content"}}
+<p class="hint">Snapshots are taken on the server with <code>rlp-backend snapshot</code>. Mark one destroyed once every copy of it is deleted.</p>
+<table>
+<thead><tr><th scope="col">Number</th><th scope="col">Taken</th><th scope="col">Speakers held</th><th scope="col">Destroyed</th><th scope="col"></th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.ID}}</th><td>{{.TakenOn}}</td><td>{{.Speakers}}</td><td>{{.DestroyedOn}}</td>
+<td>{{if not .DestroyedOn}}<form method="post" action="/admin/snapshots/{{.ID}}/destroyed" class="inline"><button type="submit">Mark destroyed</button></form>{{end}}</td></tr>
+{{else}}<tr><td colspan="5">No snapshots yet</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
