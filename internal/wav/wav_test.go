@@ -58,10 +58,34 @@ func TestCheckRefusesAFileThatIsNotWAV(t *testing.T) {
 	}
 }
 
-func TestCheckRefusesATruncatedFile(t *testing.T) {
+func TestCheckCountsOnlyTheDataBytesATruncatedFileHolds(t *testing.T) {
 	file := wavtest.Sine(1)
 
-	_, err := Check(file[:len(file)-1])
+	info, err := Check(file[:len(file)-3200])
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.DataBytes != 28800 {
+		t.Errorf("data bytes = %d, want the 28800 present", info.DataBytes)
+	}
+}
+
+func TestCheckRecordingTimesATruncatedFileByTheBytesItHolds(t *testing.T) {
+	file := wavtest.Sine(2.5)[:44+32000]
+
+	if err := CheckRecording(file, 1); err != nil {
+		t.Errorf("1 s: %v", err)
+	}
+	if err := CheckRecording(file, 2.5); err == nil {
+		t.Error("2.5 s: accepted, want refused")
+	}
+}
+
+func TestCheckRefusesAFormatChunkThatRunsPastTheEnd(t *testing.T) {
+	file := wavtest.Sine(1)[:12+8+10]
+
+	_, err := Check(file)
 
 	if err == nil {
 		t.Error("accepted, want refused")

@@ -7,7 +7,7 @@ import (
 	"math"
 )
 
-// Info is the format and data length a WAV header declares.
+// Info is a WAV's format and the length of the data it holds.
 type Info struct {
 	SampleRate    int
 	Channels      int
@@ -19,7 +19,7 @@ func (info Info) Seconds() float64 {
 	return float64(info.DataBytes) / float64(info.SampleRate*info.Channels*info.BitsPerSample/8)
 }
 
-// Check accepts RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a data chunk the file holds in full.
+// Check accepts RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a data chunk. DataBytes counts only the data the file holds.
 func Check(data []byte) (Info, error) {
 	info, err := read(data)
 	if err != nil {
@@ -68,23 +68,25 @@ func read(data []byte) (Info, error) {
 		tag := string(data[offset : offset+4])
 		size := int(binary.LittleEndian.Uint32(data[offset+4:]))
 		body := offset + 8
-		if size > len(data)-body {
+		remaining := len(data) - body
+
+		if tag == "data" {
+			if !formatSeen {
+				return Info{}, errors.New("wav: data before its format")
+			}
+			// A recorder stopped mid-write can declare more data than the file holds, so count only what is present.
+			info.DataBytes = min(size, remaining)
+			return info, nil
+		}
+		if size > remaining {
 			return Info{}, errors.New("wav: a chunk runs past the end of the file")
 		}
-
-		switch tag {
-		case "fmt ":
+		if tag == "fmt " {
 			format, err := readFormat(data[body : body+size])
 			if err != nil {
 				return Info{}, err
 			}
 			info, formatSeen = format, true
-		case "data":
-			if !formatSeen {
-				return Info{}, errors.New("wav: data before its format")
-			}
-			info.DataBytes = size
-			return info, nil
 		}
 		offset = body + size + size%2
 	}

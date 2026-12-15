@@ -114,7 +114,8 @@ A `validations.jsonl` row.
   - the token;
   - that the parent row exists (`409 recording_unknown` or `speaker_unknown`), is owned by this device (`409 owned_elsewhere`) and is not withdrawn (`410 speaker_withdrawn`);
   - for spoken consent, that the speaker row has `consent_audio` set (`422 invalid`).
-- **The body** must match `Content-SHA256` and be RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a `data` chunk that the file holds in full. Otherwise `422 invalid_audio`.
+- **The body** must match `Content-SHA256` and be RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a `data` chunk. Otherwise `422 invalid_audio`.
+  - A `data` chunk whose declared size runs past the end of the file is accepted, and only the bytes the file holds count, as the app's `WavInfo.parse` counts them. Any other chunk that runs past the end is refused.
   - A recording's `data` bytes ÷ 32000 must be within 0.1 s of its `duration_s`.
   - Spoken consent must be at most 30.5 s.
 - **Responses:**
