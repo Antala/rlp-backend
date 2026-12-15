@@ -30,7 +30,23 @@ func (store *Store) CreateEnrolment(ctx context.Context, label string, codeHash 
 	return err
 }
 
-// Redeem uses up an enrolment and creates its device, which tokenHash then authenticates.
+// CreateReenrolment records a code that, redeemed once before expiresAt, gives device a new token and keeps what it owns.
+func (store *Store) CreateReenrolment(ctx context.Context, device DeviceID, codeHash []byte, expiresAt time.Time) error {
+	result, err := store.database.ExecContext(ctx,
+		"INSERT INTO enrolments (code_hash, label, expires_at, device_id) SELECT ?, label, ?, id FROM devices WHERE id = ?",
+		codeHash, expiresAt.Unix(), device,
+	)
+	if err != nil {
+		return err
+	}
+	created, err := result.RowsAffected()
+	if err == nil && created == 0 {
+		return ErrDeviceUnknown
+	}
+	return err
+}
+
+// Redeem uses up an enrolment and creates its device, or replaces the token of the device it names, which tokenHash then authenticates.
 // It fails with ErrUnauthorised for an unknown, used or expired code.
 func (store *Store) Redeem(ctx context.Context, codeHash, tokenHash []byte, now time.Time) (DeviceID, error) {
 	// Commit even when the code is refused, so that expired enrolments are deleted either way.
@@ -39,12 +55,17 @@ func (store *Store) Redeem(ctx context.Context, codeHash, tokenHash []byte, now 
 			return 0, err
 		}
 		var label string
-		err := transaction.QueryRowContext(ctx, "DELETE FROM enrolments WHERE code_hash = ? RETURNING label", codeHash).Scan(&label)
+		var existing sql.Null[DeviceID]
+		err := transaction.QueryRowContext(ctx, "DELETE FROM enrolments WHERE code_hash = ? RETURNING label, device_id", codeHash).Scan(&label, &existing)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
 		if err != nil {
 			return 0, err
+		}
+		if existing.Valid {
+			_, err := transaction.ExecContext(ctx, "UPDATE devices SET token_hash = ?, revoked_on = NULL WHERE id = ?", tokenHash, existing.V)
+			return existing.V, err
 		}
 		return insertDevice(ctx, transaction, label, tokenHash, now)
 	})

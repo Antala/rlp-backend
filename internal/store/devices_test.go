@@ -98,3 +98,42 @@ func TestAuthenticateRefusesARevokedDevice(t *testing.T) {
 
 	expectError(t, err, ErrUnauthorised)
 }
+
+func TestRedeemingAReenrolmentReplacesTheTokenAndKeepsWhatTheDeviceOwns(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	speaker, _ := seed(t, store, device)
+	if err := store.RevokeDevice(context.Background(), device, today); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	redeemed, err := store.Redeem(context.Background(), []byte("code"), []byte("new token"), now)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if redeemed != device {
+		t.Errorf("device = %d, want %d", redeemed, device)
+	}
+	if found, err := store.Authenticate(context.Background(), []byte("new token"), today); err != nil || found != device {
+		t.Errorf("new token: device %d, error %v; want %d", found, err, device)
+	}
+	_, err = store.Authenticate(context.Background(), []byte("Phone 1"), today)
+	expectError(t, err, ErrUnauthorised)
+	result, err := store.PutSpeaker(context.Background(), device, speaker, today)
+	expectResult(t, result, err, Unchanged)
+	if devices := count(t, store, "SELECT count(*) FROM devices"); devices != 1 {
+		t.Errorf("%d devices, want the one", devices)
+	}
+}
+
+func TestReenrolmentOfAnUnknownDeviceIsRefused(t *testing.T) {
+	store := openStore(t)
+
+	err := store.CreateReenrolment(context.Background(), 42, []byte("code"), now.Add(time.Hour))
+
+	expectError(t, err, ErrDeviceUnknown)
+}

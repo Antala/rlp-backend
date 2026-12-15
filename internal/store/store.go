@@ -35,6 +35,7 @@ var (
 	ErrRecordingUnknown = errors.New("store: recording unknown")
 	ErrSpeakerWithdrawn = errors.New("store: speaker withdrawn")
 	ErrUnauthorised     = errors.New("store: unknown, used or expired credential")
+	ErrDeviceUnknown    = errors.New("store: no such device")
 )
 
 type Store struct {
