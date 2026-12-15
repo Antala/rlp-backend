@@ -162,3 +162,23 @@ func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
 	}
 	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, today), ErrSnapshotUnknown)
 }
+
+func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	for _, scopes := range [][]string{{"phrasebook", "training"}, {"phrasebook", "share"}} {
+		speaker := recordtest.Speaker()
+		speaker.Scopes = scopes
+		givenSpeaker(t, store, device, speaker)
+		recording := recordtest.Recording(speaker.Speaker)
+		recording.DurationSeconds = 2
+		givenRecording(t, store, device, recording)
+	}
+
+	overview, err := store.Overview(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 2, 4}, {"share", 1, 2}, {"training", 1, 2}})
+}

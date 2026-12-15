@@ -62,9 +62,9 @@ func (store *Store) Overview(ctx context.Context) (Overview, error) {
 				SELECT json_extract(speakers.row, '$.variety') AS key, count(*), sum(` + durationSeconds + `)
 				FROM recordings JOIN speakers USING (speaker) GROUP BY key ORDER BY key`},
 			{&overview.ByScope, `
-				SELECT scope.value AS key, count(*), sum(` + durationSeconds + `)
+				SELECT scope.value, count(*), sum(` + durationSeconds + `)
 				FROM recordings JOIN speakers USING (speaker), json_each(speakers.row, '$.scopes') AS scope
-				GROUP BY key ORDER BY key`},
+				GROUP BY scope.value ORDER BY scope.value`},
 			{&overview.Checks, `
 				SELECT json_extract(row, '$.verdict') AS key, count(*), 0.0
 				FROM validations GROUP BY key ORDER BY key`},
