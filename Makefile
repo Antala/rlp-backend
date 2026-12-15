@@ -1,7 +1,7 @@
-.PHONY: test test-asr test-s3
+.PHONY: test test-asr test-s3 no-workspace-refs
 
 # The module itself is AGPL-3.0, so the licence check covers dependencies only.
-test:
+test: no-workspace-refs
 	go vet ./...
 	go test -race ./...
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -19,3 +19,7 @@ test-s3:
 	RLP_S3_TEST_ENDPOINT=http://localhost:9000 RLP_S3_TEST_ACCESS_KEY=rlp-dev RLP_S3_TEST_SECRET_KEY=rlp-dev-only \
 		go test -tags s3 -race -count=1 -run S3 -v ./internal/blob; \
 		status=$$?; RLP_DOMAIN=localhost docker compose --profile dev stop minio; exit $$status
+
+# The public repositories never name the private planning workspace. The name is split so that this file does not.
+no-workspace-refs:
+	@! git grep -n -i "rlp-""software"
