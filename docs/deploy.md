@@ -85,7 +85,7 @@ A passkey works only at the address it was made for. If you change `RLP_ADMIN_UR
 sudo docker compose exec backend /rlp-backend admin invite --name "Operator" --role operator
 ```
 
-This prints a link that works once, within 24 hours. Open it through the dashboard address above, and create a passkey. Invite a second admin the same way, and give each admin two invitations, so each has a passkey on two devices. The roles are `operator`, `data-steward`, `privacy-officer` and `guardian`, comma-separated; the README's Dashboard section says what each can see.
+This prints a link that works once, within 24 hours. Open it through the dashboard address above, and create a passkey. Invite a second admin the same way. One invitation each is enough: once signed in, each admin adds a passkey on a second device from the dashboard's Passkeys page. The roles are `operator`, `data-steward`, `privacy-officer` and `guardian`, comma-separated; the README's Dashboard section says what each can see.
 
 ### Everyday commands
 
@@ -105,7 +105,7 @@ Label a phone with something like "Phone 3", never a person's name.
 
 ### Admins
 
-`admin list` shows each admin's number, name, roles and the day they were invited. An admin who accepted two invitations, for a passkey on two devices, is listed twice.
+`admin list` shows each admin's number, name, roles and the day they were invited. An admin who accepted two invitations is listed twice.
 
 When an admin leaves, or their passkey may be in someone else's hands, run `admin remove --id N` for each of their numbers. It deletes their passkeys and ends their sessions at once: their next click on the dashboard goes to the sign-in page, and their passkey no longer signs in. Their name stays in the audit and breach logs. To give them access again, invite them again.
 

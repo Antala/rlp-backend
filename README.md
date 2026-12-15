@@ -52,17 +52,18 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Snapshots: the register; mark one destroyed | | yes | | |
 | Breach log | | | yes | |
 | Audit log | | yes | yes | |
+| Passkeys: your own, by name and day added; add one | yes | yes | yes | yes |
 
 - **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
 - **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated. `admin remove --id N` deletes an admin's passkeys and ends their sessions, keeping their name in the audit and breach logs; `admin roles --id N --role ROLES` replaces their roles and ends their sessions. Neither leaves a role with no admin unless given `--allow-last`.
-- **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
+- **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out. Adding a passkey needs a passkey used on the session within the last 5 minutes; an older session confirms with one first.
 - **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.
 - **Requests from other sites** that change anything are refused (`net/http.CrossOriginProtection`). Every response carries a strict Content-Security-Policy, HSTS, `nosniff` and `Referrer-Policy: no-referrer`. The only script is the passkey ceremony, one static file.
 - **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number) for each change, sign-in and sign-out, and for `admin invite`, `admin remove`, `admin roles`, `enrol` and `withdraw` on the command line. It cannot be changed or deleted, and records no address or time of day.
 - **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
 - **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
 
-Each admin should register a passkey on two devices, by accepting two invitations. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-backend#2).
+Each admin should hold a passkey on two devices: after accepting their invitation, they add the second on the Passkeys page and name it, such as "work laptop".
 
 ### Walk the dashboard locally
 
