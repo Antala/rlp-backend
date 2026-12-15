@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -201,11 +202,175 @@ func TestAdminInviteNeedsANameAndKnownRoles(t *testing.T) {
 		{"admin", "invite", "--name", strings.Repeat("x", 65), "--role", "operator"},
 		{"admin"},
 		{"admin", "revoke"},
+		{"admin", "list", "--id", "1"},
+		{"admin", "remove"},
+		{"admin", "remove", "--id", "1", "extra"},
+		{"admin", "roles", "--role", "operator"},
+		{"admin", "roles", "--id", "1"},
+		{"admin", "roles", "--id", "1", "--role", "root"},
 	} {
 		status, _, _ := runCommand(t, newEnvironment(t), arguments...)
 
 		if status != 2 {
 			t.Errorf("%q: status = %d, want 2", arguments, status)
 		}
+	}
+}
+
+// givenAdmin invites an admin from the command line, accepts the invitation and signs them in, returning their id and session.
+func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminID, []byte) {
+	t.Helper()
+	status, output, errorOutput := runCommand(t, env, "admin", "invite", "--name", name, "--role", roles)
+	if status != 0 {
+		t.Fatalf("invite: status %d: %s", status, errorOutput)
+	}
+	token := output[strings.LastIndex(output, "/")+1 : len(output)-1]
+	rows := openRows(t, env)
+	admin, err := rows.AcceptInvite(context.Background(), credential.Hash(token), []byte(name), []byte("passkey "+name), []byte(`{}`), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := []byte("session " + name)
+	if err := rows.CreateSession(context.Background(), session, admin, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return admin, session
+}
+
+func signedIn(t *testing.T, rows *store.Store, session []byte) bool {
+	t.Helper()
+	_, err := rows.Session(context.Background(), session, time.Now(), time.Hour)
+	if err != nil && !errors.Is(err, store.ErrUnauthorised) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func TestAdminListPrintsEachAdminsNumberNameRolesAndInvitedDay(t *testing.T) {
+	env := newEnvironment(t)
+	steward, _ := givenAdmin(t, env, "Made-up Steward", "data-steward,privacy-officer")
+	operator, _ := givenAdmin(t, env, "Made-up Operator", "operator")
+
+	status, output, errorOutput := runCommand(t, env, "admin", "list")
+
+	if status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	today := time.Now().UTC().Format(time.DateOnly)
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	want := [][]string{
+		{"ADMIN", "NAME", "ROLES", "INVITED"},
+		{strconv.FormatInt(int64(steward), 10), "Made-up", "Steward", "data-steward,privacy-officer", today},
+		{strconv.FormatInt(int64(operator), 10), "Made-up", "Operator", "operator", today},
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("output = %q, want a header and two admins", output)
+	}
+	for index, line := range lines {
+		if !slices.Equal(strings.Fields(line), want[index]) {
+			t.Errorf("line %d = %q, want %q", index, line, want[index])
+		}
+	}
+}
+
+func TestAdminRemoveSignsTheAdminOutAndIsAudited(t *testing.T) {
+	env := newEnvironment(t)
+	leaving, session := givenAdmin(t, env, "Made-up Leaver", "operator")
+	_, otherSession := givenAdmin(t, env, "Made-up Stayer", "operator")
+	id := strconv.FormatInt(int64(leaving), 10)
+
+	status, output, errorOutput := runCommand(t, env, "admin", "remove", "--id", id)
+
+	if status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	if output != "removed admin "+id+"\n" {
+		t.Errorf("output = %q", output)
+	}
+	rows := openRows(t, env)
+	if signedIn(t, rows, session) || !signedIn(t, rows, otherSession) {
+		t.Error("want the removed admin signed out and the other still signed in")
+	}
+	if _, err := rows.AdminByUserHandle(context.Background(), []byte("Made-up Leaver")); !errors.Is(err, store.ErrUnauthorised) {
+		t.Errorf("the removed admin's passkey still finds them: %v", err)
+	}
+	if entry := lastAudit(t, rows); entry.Action != "admin-remove" || entry.Target != "admin "+id || entry.Admin != "" {
+		t.Errorf("audit entry %+v", entry)
+	}
+}
+
+func TestAdminRemoveRefusesTheLastPrivacyOfficerWithoutAllowLast(t *testing.T) {
+	env := newEnvironment(t)
+	officer, session := givenAdmin(t, env, "Made-up Officer", "operator,privacy-officer")
+	givenAdmin(t, env, "Made-up Operator", "operator")
+	id := strconv.FormatInt(int64(officer), 10)
+
+	status, _, errorOutput := runCommand(t, env, "admin", "remove", "--id", id)
+
+	if status != 1 || !strings.Contains(errorOutput, "privacy-officer") || !strings.Contains(errorOutput, "--allow-last") {
+		t.Errorf("status %d, output %q; want 1 naming the role and --allow-last", status, errorOutput)
+	}
+	rows := openRows(t, env)
+	if !signedIn(t, rows, session) {
+		t.Error("the refused removal signed the admin out")
+	}
+	if status, _, errorOutput := runCommand(t, env, "admin", "remove", "--id", id, "--allow-last"); status != 0 {
+		t.Fatalf("with --allow-last: status %d: %s", status, errorOutput)
+	}
+	if signedIn(t, rows, session) {
+		t.Error("the removed admin is still signed in")
+	}
+}
+
+func TestAdminRemoveOfAnUnknownAdminFails(t *testing.T) {
+	status, _, errorOutput := runCommand(t, newEnvironment(t), "admin", "remove", "--id", "42")
+
+	if status != 1 || !strings.Contains(errorOutput, "no such admin") {
+		t.Errorf("status %d, output %q; want 1 naming the admin", status, errorOutput)
+	}
+}
+
+func TestAdminRolesReplacesTheRolesSignsTheAdminOutAndIsAudited(t *testing.T) {
+	env := newEnvironment(t)
+	admin, session := givenAdmin(t, env, "Made-up Steward", "operator,data-steward")
+	givenAdmin(t, env, "Made-up Operator", "operator,data-steward")
+	id := strconv.FormatInt(int64(admin), 10)
+
+	status, output, errorOutput := runCommand(t, env, "admin", "roles", "--id", id, "--role", "guardian")
+
+	if status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	if output != "admin "+id+" now has guardian\n" {
+		t.Errorf("output = %q", output)
+	}
+	rows := openRows(t, env)
+	if signedIn(t, rows, session) {
+		t.Error("the admin is still signed in with their old roles")
+	}
+	found, err := rows.AdminByUserHandle(context.Background(), []byte("Made-up Steward"))
+	if err != nil || !slices.Equal(found.Roles, []string{"guardian"}) {
+		t.Errorf("admin = %+v (%v), want guardian only", found, err)
+	}
+	if entry := lastAudit(t, rows); entry.Action != "admin-roles" || entry.Target != "admin "+id || entry.Admin != "" {
+		t.Errorf("audit entry %+v", entry)
+	}
+}
+
+func TestAdminRolesRefusesToTakeTheLastPrivacyOfficerWithoutAllowLast(t *testing.T) {
+	env := newEnvironment(t)
+	officer, session := givenAdmin(t, env, "Made-up Officer", "privacy-officer")
+	id := strconv.FormatInt(int64(officer), 10)
+
+	status, _, errorOutput := runCommand(t, env, "admin", "roles", "--id", id, "--role", "guardian")
+
+	if status != 1 || !strings.Contains(errorOutput, "privacy-officer") || !strings.Contains(errorOutput, "--allow-last") {
+		t.Errorf("status %d, output %q; want 1 naming the role and --allow-last", status, errorOutput)
+	}
+	if !signedIn(t, openRows(t, env), session) {
+		t.Error("the refused change signed the admin out")
+	}
+	if status, _, errorOutput := runCommand(t, env, "admin", "roles", "--id", id, "--role", "guardian", "--allow-last"); status != 0 {
+		t.Fatalf("with --allow-last: status %d: %s", status, errorOutput)
 	}
 }
