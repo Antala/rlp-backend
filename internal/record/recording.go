@@ -158,8 +158,8 @@ func checkRecordingFormat(recording Recording, pathID string, today time.Time) e
 
 // CheckRecordingSpeaker checks a recording against its speaker's stored row.
 func CheckRecordingSpeaker(recording Recording, speaker Speaker) error {
-	if len(speaker.Scopes) == 0 {
-		return &Error{Code: CodeConsentRefused, Field: "speaker", Message: "The speaker has agreed to no use."}
+	if !speaker.MayBeHeld() {
+		return &Error{Code: CodeConsentRefused, Field: "speaker", Message: "The speaker has agreed to neither training nor share."}
 	}
 	if recording.RecordedOn < speaker.ConsentedOn {
 		return invalid("recorded_on", "A recording cannot be made before its speaker consented.")

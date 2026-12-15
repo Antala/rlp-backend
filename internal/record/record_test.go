@@ -285,6 +285,26 @@ func TestParseSpeakerNeedsAScopeUnlessWithdrawn(t *testing.T) {
 	expectError(t, err, CodeConsentRefused, "scopes")
 }
 
+func TestParseSpeakerNeedsTrainingOrShareUnlessWithdrawn(t *testing.T) {
+	row := speakerRow()
+	row["scopes"] = []any{"phrasebook"}
+
+	_, err := parseSpeakerRow(t, row)
+
+	expectError(t, err, CodeConsentRefused, "scopes")
+}
+
+func TestParseSpeakerAcceptsTrainingOrShareAlone(t *testing.T) {
+	for _, scope := range []string{"training", "share"} {
+		row := speakerRow()
+		row["scopes"] = []any{scope}
+
+		if _, err := parseSpeakerRow(t, row); err != nil {
+			t.Errorf("scopes [%s]: %v", scope, err)
+		}
+	}
+}
+
 func TestParseSpeakerConsentAudioIsNullOrNamesTheSpeaker(t *testing.T) {
 	row := speakerRow()
 	row["consent_audio"] = nil
@@ -655,6 +675,14 @@ func TestRecordingSpeakerRecordedOnIsNoEarlierThanConsent(t *testing.T) {
 func TestRecordingSpeakerNeedsAScope(t *testing.T) {
 	speaker, _ := parseSpeakerRow(t, speakerRow())
 	speaker.Scopes = nil
+	recording, _ := parseRecordingRow(t, recordingRow())
+
+	expectError(t, CheckRecordingSpeaker(recording, speaker), CodeConsentRefused, "speaker")
+}
+
+func TestRecordingSpeakerNeedsTrainingOrShare(t *testing.T) {
+	speaker, _ := parseSpeakerRow(t, speakerRow())
+	speaker.Scopes = []string{"phrasebook"}
 	recording, _ := parseRecordingRow(t, recordingRow())
 
 	expectError(t, CheckRecordingSpeaker(recording, speaker), CodeConsentRefused, "speaker")

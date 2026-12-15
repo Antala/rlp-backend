@@ -30,7 +30,8 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 | 409 | `owned_elsewhere` | mark item failed |
 | 409 | `audio_exists` | treat as uploaded |
 | 410 | `speaker_withdrawn` | withdraw the speaker on the phone |
-| 413 / 415 / 422 | `too_large`, `unsupported_media_type`, `invalid`, `unknown_field`, `immutable`, `consent_refused`, `invalid_audio` | mark item failed |
+| 413 / 415 / 422 | `too_large`, `unsupported_media_type`, `invalid`, `unknown_field`, `immutable`, `invalid_audio` | mark item failed |
+| 422 | `consent_refused` (a speaker without `training` or `share`, or a check the speakers' consent does not allow) | mark item failed |
 | 429, 5xx, network | | retry with backoff (5 s doubling to 15 min, ±20 % jitter) |
 
 ## Join
@@ -60,7 +61,7 @@ A `speakers.jsonl` row.
   - `consent_audio` is null or `consent/<speaker>.wav`;
   - `consented_on` is `YYYY-MM-DD` and no later than the server's tomorrow;
   - `withdrawn` is a boolean.
-- **Not withdrawn:** needs at least one scope (`422 consent_refused`).
+- **Not withdrawn:** `scopes` must include `training` or `share`, as the server holds only speakers who agreed to one of them; a speaker with no scope or `phrasebook` alone gets `422 consent_refused`. A phone does not upload such a speaker or their recordings.
   - A tombstoned id gets `410 speaker_withdrawn`.
   - An id owned by another device gets `409 owned_elsewhere`.
   - Changing `variety` or `consented_on` gets `422 immutable`.
@@ -89,7 +90,7 @@ A `manifest.jsonl` row.
 - **Speaker:**
   - not on the server: `409 speaker_unknown`;
   - withdrawn: `410 speaker_withdrawn`;
-  - with no scope: `422 consent_refused`;
+  - with neither `training` nor `share`: `422 consent_refused`;
   - owned by another device: `409 owned_elsewhere`.
 - **Changes:** `speaker` and `recorded_on` are immutable (`422 immutable`). Every other field may change.
 

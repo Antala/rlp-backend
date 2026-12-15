@@ -137,7 +137,7 @@ func TestPutSpeakerReplacesChangedScopes(t *testing.T) {
 	device := createDevice(t, store, "Phone 1")
 	speaker := recordtest.Speaker()
 	givenSpeaker(t, store, device, speaker)
-	speaker.Scopes = []string{"phrasebook"}
+	speaker.Scopes = []string{"share"}
 
 	result, err := store.PutSpeaker(context.Background(), device, speaker, today)
 
@@ -146,8 +146,8 @@ func TestPutSpeakerReplacesChangedScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(stored.Scopes, []string{"phrasebook"}) {
-		t.Errorf("scopes = %v, want phrasebook", stored.Scopes)
+	if !slices.Equal(stored.Scopes, []string{"share"}) {
+		t.Errorf("scopes = %v, want share", stored.Scopes)
 	}
 }
 
@@ -362,7 +362,7 @@ func TestPutValidationNeedsTheTrainingScope(t *testing.T) {
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
 	speaker, recording := seed(t, store, device)
-	speaker.Scopes = []string{"phrasebook"}
+	speaker.Scopes = []string{"phrasebook", "share"}
 	givenSpeaker(t, store, device, speaker)
 	validator := recordtest.Speaker()
 	givenSpeaker(t, store, device, validator)

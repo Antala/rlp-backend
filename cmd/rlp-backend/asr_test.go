@@ -125,11 +125,11 @@ func TestSnapshotImportsIntoRlpAsr(t *testing.T) {
 
 	trained := phone.speaker("phrasebook", "training")
 	withdrawing := phone.speaker("training", "share")
-	phrasebookOnly := phone.speaker("phrasebook")
+	shareOnly := phone.speaker("phrasebook", "share")
 	checker := phone.speaker("training")
 	trainedRecordings := phone.recordings(trained, 3)
 	phone.recordings(withdrawing, 2)
-	phone.recordings(phrasebookOnly, 2)
+	phone.recordings(shareOnly, 2)
 	phone.recordings(checker, 1)
 	unsent := recordtest.Recording(trained.Speaker)
 	phone.putRow("/v1/recordings/"+unsent.ID, unsent, http.StatusOK)
@@ -168,7 +168,7 @@ func TestSnapshotImportsIntoRlpAsr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(metadata), withdrawing.Speaker) || strings.Contains(string(metadata), phrasebookOnly.Speaker) {
+	if strings.Contains(string(metadata), withdrawing.Speaker) || strings.Contains(string(metadata), shareOnly.Speaker) {
 		t.Error("the dataset holds the withdrawn or no-training speaker")
 	}
 	if !strings.Contains(string(metadata), correction) {

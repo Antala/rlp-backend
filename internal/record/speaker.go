@@ -34,6 +34,11 @@ func (speaker Speaker) Allows(scope string) bool {
 	return !speaker.Withdrawn && slices.Contains(speaker.Scopes, scope)
 }
 
+// MayBeHeld reports whether the speaker agreed to a use the server holds data for: training or share.
+func (speaker Speaker) MayBeHeld() bool {
+	return speaker.Allows("training") || speaker.Allows("share")
+}
+
 // ParseSpeaker parses the body of PUT /v1/speakers/{speaker}, where pathSpeaker is the path's id.
 func ParseSpeaker(body []byte, pathSpeaker string, today time.Time) (Speaker, error) {
 	fields, err := parseObject(body, []string{"speaker", "variety", "scopes", "consent_audio", "consented_on", "withdrawn"})
@@ -113,8 +118,8 @@ func orderScopes(scopes []string) ([]string, error) {
 
 func checkConsent(speaker Speaker) error {
 	if !speaker.Withdrawn {
-		if len(speaker.Scopes) == 0 {
-			return &Error{Code: CodeConsentRefused, Field: "scopes", Message: "A speaker who has not withdrawn needs at least one scope."}
+		if !speaker.MayBeHeld() {
+			return &Error{Code: CodeConsentRefused, Field: "scopes", Message: "A speaker who has not withdrawn must agree to training or share."}
 		}
 		return nil
 	}

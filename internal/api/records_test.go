@@ -69,6 +69,15 @@ func TestSpeakerPutWithNoScopeIsConsentRefused(t *testing.T) {
 	expectError(t, f.putSpeaker(t, token, speaker), http.StatusUnprocessableEntity, "consent_refused", "scopes")
 }
 
+func TestSpeakerPutWithPhrasebookOnlyIsConsentRefused(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	speaker := recordtest.Speaker()
+	speaker.Scopes = []string{"phrasebook"}
+
+	expectError(t, f.putSpeaker(t, token, speaker), http.StatusUnprocessableEntity, "consent_refused", "scopes")
+}
+
 func TestSpeakerPutRefusesAChangedVariety(t *testing.T) {
 	f := newFixture(t)
 	token := f.device(t)

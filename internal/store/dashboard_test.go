@@ -17,7 +17,7 @@ func TestOverviewCountsRecordingsAndSecondsByTextStatusVarietyAndScope(t *testin
 	givenSpeaker(t, store, device, trainer)
 	other := recordtest.Speaker()
 	other.Variety = "eky"
-	other.Scopes = []string{"phrasebook"}
+	other.Scopes = []string{"phrasebook", "share"}
 	givenSpeaker(t, store, device, other)
 	withdrawn, _ := seed(t, store, device)
 	givenSpeaker(t, store, device, recordtest.Withdrawal(withdrawn))
@@ -57,7 +57,7 @@ func TestOverviewCountsRecordingsAndSecondsByTextStatusVarietyAndScope(t *testin
 	}
 	expectTallies(t, "text status", overview.ByTextStatus, []Tally{{"prompt", 1, 4}, {"transcribed", 3, 6.5}, {"validated", 1, 2}})
 	expectTallies(t, "variety", overview.ByVariety, []Tally{{"eky", 1, 4}, {"kyu", 4, 8.5}})
-	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 5, 12.5}, {"share", 1, 2.5}, {"training", 4, 8.5}})
+	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 5, 12.5}, {"share", 2, 6.5}, {"training", 4, 8.5}})
 	if !slices.Equal(overview.Checks, []Tally{{Key: "bad", Recordings: 1}}) || overview.Corrected != 1 {
 		t.Errorf("checks = %+v, corrected %d", overview.Checks, overview.Corrected)
 	}

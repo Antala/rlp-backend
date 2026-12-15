@@ -97,7 +97,7 @@ func TestOverviewShowsAggregatesAndNoRecordingText(t *testing.T) {
 	f.givenSpeaker(t, device, speaker)
 	checker := recordtest.Speaker()
 	checker.Variety = "eky"
-	checker.Scopes = []string{"phrasebook"}
+	checker.Scopes = []string{"share"}
 	f.givenSpeaker(t, device, checker)
 	var recordings []record.Recording
 	for index := range 3 {
@@ -162,8 +162,8 @@ type varietyRecordings struct {
 	scopes     []string
 }
 
-// guardianVarieties seeds speakers 3, recordings 23 (11.5 hours), kyu 8 (4 hours), eky 13 (6.5 hours), abc 2 (1 hour), and training and share 21 (10.5 hours) each.
-var guardianVarieties = []varietyRecordings{{"kyu", 8, nil}, {"eky", 13, nil}, {"abc", 2, []string{"phrasebook"}}}
+// guardianVarieties seeds speakers 3, recordings 23 (11.5 hours), kyu 8 (4 hours), eky 13 (6.5 hours), abc 2 (1 hour), training 21 (10.5 hours) and share 23.
+var guardianVarieties = []varietyRecordings{{"kyu", 8, nil}, {"eky", 13, nil}, {"abc", 2, []string{"phrasebook", "share"}}}
 
 func TestOverviewShowsAGuardianOnlyTheTotalsRoundedToFiveAndHoursToTheHour(t *testing.T) {
 	f := newFixture(t)
