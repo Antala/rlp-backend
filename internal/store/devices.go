@@ -36,14 +36,7 @@ func (store *Store) CreateReenrolment(ctx context.Context, device DeviceID, code
 		"INSERT INTO enrolments (code_hash, label, expires_at, device_id) SELECT ?, label, ?, id FROM devices WHERE id = ?",
 		codeHash, expiresAt.Unix(), device,
 	)
-	if err != nil {
-		return err
-	}
-	created, err := result.RowsAffected()
-	if err == nil && created == 0 {
-		return ErrDeviceUnknown
-	}
-	return err
+	return expectOneRow(result, err, ErrDeviceUnknown)
 }
 
 // Redeem uses up an enrolment and creates its device, or replaces the token of the device it names, which tokenHash then authenticates.

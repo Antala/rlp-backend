@@ -95,17 +95,7 @@ func readRows[T any](ctx context.Context, transaction *sql.Tx, query string, sca
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	values := []T{}
-	for rows.Next() {
-		value, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		values = append(values, value)
-	}
-	return values, rows.Err()
+	return scanAll(rows, scan)
 }
 
 // RecordSnapshot adds a snapshot taken on the day of takenOn to the register, with the speakers it holds data from.

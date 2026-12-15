@@ -127,8 +127,8 @@ func insertTombstone(ctx context.Context, transaction *sql.Tx, owner sql.Null[De
 // deleteSpeaker removes the speaker, their recordings and every validation of those recordings or by the speaker, and queues their audio for deletion.
 func deleteSpeaker(ctx context.Context, transaction *sql.Tx, speaker string) error {
 	statements := []string{
-		"INSERT OR IGNORE INTO blob_deletions (key) SELECT json_extract(row, '$.audio') FROM recordings WHERE speaker = ?1",
-		"INSERT OR IGNORE INTO blob_deletions (key) VALUES ('consent/' || ?1 || '.wav')",
+		"INSERT INTO blob_deletions (key, speaker) SELECT json_extract(row, '$.audio'), ?1 FROM recordings WHERE speaker = ?1 ON CONFLICT (key) DO UPDATE SET speaker = excluded.speaker",
+		"INSERT INTO blob_deletions (key, speaker) VALUES ('consent/' || ?1 || '.wav', ?1) ON CONFLICT (key) DO UPDATE SET speaker = excluded.speaker",
 		"DELETE FROM validations WHERE validator = ?1 OR recording IN (SELECT id FROM recordings WHERE speaker = ?1)",
 		"DELETE FROM recordings WHERE speaker = ?1",
 		"DELETE FROM speakers WHERE speaker = ?1",
