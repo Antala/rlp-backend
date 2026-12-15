@@ -15,20 +15,29 @@ const (
 	sessionIdleLimit = 8 * time.Hour
 )
 
-// signedIn finds the admin whose session the request carries, extending the session.
-// It fails with store.ErrUnauthorised when there is no live session.
-func (server *Server) signedIn(request *http.Request) (store.Admin, error) {
+// sessionHash is the stored form of the session token the request carries, if it carries one.
+func sessionHash(request *http.Request) ([]byte, bool) {
 	cookie, err := request.Cookie(sessionCookie)
 	if err != nil || !sessionTokenPattern.MatchString(cookie.Value) {
-		return store.Admin{}, store.ErrUnauthorised
+		return nil, false
 	}
-	return server.rows.Session(request.Context(), credential.Hash(cookie.Value), server.now(), sessionIdleLimit)
+	return credential.Hash(cookie.Value), true
+}
+
+// signedIn finds the session the request carries, extending it.
+// It fails with store.ErrUnauthorised when there is no live session.
+func (server *Server) signedIn(request *http.Request) (store.Session, error) {
+	hash, found := sessionHash(request)
+	if !found {
+		return store.Session{}, store.ErrUnauthorised
+	}
+	return server.rows.Session(request.Context(), hash, server.now(), sessionIdleLimit)
 }
 
 // startSession signs the admin in on this browser.
 func (server *Server) startSession(ctx context.Context, response http.ResponseWriter, admin store.AdminID) error {
 	token := newSessionToken()
-	if err := server.rows.CreateSession(ctx, credential.Hash(token), admin, server.now().Add(sessionIdleLimit)); err != nil {
+	if err := server.rows.CreateSession(ctx, credential.Hash(token), admin, server.now(), server.now().Add(sessionIdleLimit)); err != nil {
 		return err
 	}
 	http.SetCookie(response, &http.Cookie{

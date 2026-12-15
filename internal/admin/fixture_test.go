@@ -158,7 +158,7 @@ func (f *fixture) signIn(t *testing.T, roles ...Role) string {
 		t.Fatal(err)
 	}
 	session := newSessionToken()
-	if err := f.rows.CreateSession(context.Background(), credential.Hash(session), admin, f.clock.Now().Add(sessionIdleLimit)); err != nil {
+	if err := f.rows.CreateSession(context.Background(), credential.Hash(session), admin, f.clock.Now(), f.clock.Now().Add(sessionIdleLimit)); err != nil {
 		t.Fatal(err)
 	}
 	return session

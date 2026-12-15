@@ -40,6 +40,16 @@ func userFrom(admin store.Admin) (passkeyUser, error) {
 	return user, nil
 }
 
+// passkeySelection asks for a discoverable passkey that verifies its user, as every admin passkey is.
+func passkeySelection() protocol.AuthenticatorSelection {
+	required := true
+	return protocol.AuthenticatorSelection{
+		ResidentKey:        protocol.ResidentKeyRequirementRequired,
+		RequireResidentKey: &required,
+		UserVerification:   protocol.VerificationRequired,
+	}
+}
+
 func adminTarget(admin store.AdminID) string {
 	return "admin " + strconv.FormatInt(int64(admin), 10)
 }
@@ -79,12 +89,7 @@ func (server *Server) beginRegistration(response http.ResponseWriter, request *h
 		return
 	}
 	user := passkeyUser{handle: newUserHandle(), name: invite.Name}
-	required := true
-	creation, session, err := server.webAuthn.BeginRegistration(user, webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-		ResidentKey:        protocol.ResidentKeyRequirementRequired,
-		RequireResidentKey: &required,
-		UserVerification:   protocol.VerificationRequired,
-	}))
+	creation, session, err := server.webAuthn.BeginRegistration(user, webauthn.WithAuthenticatorSelection(passkeySelection()))
 	if err != nil {
 		writeCeremonyFailure(response, err)
 		return

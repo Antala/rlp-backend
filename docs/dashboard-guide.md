@@ -17,6 +17,8 @@ An admin holds one role or several. You see only the pages your roles allow; any
 | privacy officer | Overview, Withdrawals, Breach log, Audit log | Withdraw a speaker by number, follow withdrawals, record a breach |
 | guardian | Overview, as rounded totals | Keep an eye on how much has been collected, for the community |
 
+Every admin also has the Passkeys page, for their own passkeys.
+
 Nobody can give themselves or anyone else a role on the dashboard. Admins are invited, removed and given new roles from the server's command line, by whoever runs the server.
 
 ## Getting started
@@ -33,7 +35,7 @@ You sign in with a **passkey**, not a password. A passkey lives on your phone or
 
 You are now signed in. A passkey works only at the address it was made for, so always reach the dashboard the same way.
 
-**Keep a second passkey.** If your only passkey is lost, you cannot sign in. Ask for a second invitation and accept it on a second device, so you have two. Each invitation makes a separate account with the same name and roles. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-backend#2).
+**Keep a second passkey.** If your only passkey is lost, you cannot sign in. Add a second one on another device straight away, as [Add a second passkey](#add-a-second-passkey) describes.
 
 If the page says "Invitation not found", the link has been used or is more than 24 hours old: ask whoever runs the server for a new one.
 
@@ -46,6 +48,15 @@ To sign in, open the dashboard and choose **Sign in with a passkey**.
 Your name and roles are at the top right of every page, with **Sign out** next to them. Sign out when you finish, above all on a shared computer. You are also signed out after 8 hours without using the dashboard.
 
 Chrome and Firefox keep you signed in at `http://localhost`. Whether Safari does has not been tested; if signing in does not stick, use Chrome or Firefox.
+
+### Add a second passkey
+
+1. Choose **Passkeys** at the top of any page. It lists your passkeys, each with its name and the day it was added; the one you made when you accepted your invitation is called "first passkey".
+2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
+3. Name the new passkey after the device that will hold it, such as "work laptop", in 1 to 40 characters.
+4. Choose **Create a passkey**, and follow what your browser asks.
+
+The new passkey signs in to the same account, with the same name and roles. Adding one is recorded in the Audit log as `passkey-add`. A passkey cannot yet be removed from the dashboard; if one is lost, tell whoever runs the server.
 
 ## Overview: everyone
 
@@ -196,7 +207,7 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 An admin who has lost a passkey but has a second one signs in with that. One who has lost every passkey needs a new invitation from whoever runs the server.
 
-When an admin leaves, or a passkey may be in someone else's hands, tell whoever runs the server. They remove that admin's account from the command line: its passkeys stop working and any open session goes back to the sign-in page on its next click. An admin with two passkeys has two accounts, so both are removed. If a passkey may be in someone else's hands, also record it in the Breach log, and look through the Audit log for sign-ins you do not recognise.
+When an admin leaves, or a passkey may be in someone else's hands, tell whoever runs the server. They remove that admin's account from the command line: its passkeys stop working and any open session goes back to the sign-in page on its next click. An admin who accepted two invitations has two accounts, so both are removed. If a passkey may be in someone else's hands, also record it in the Breach log, and look through the Audit log for sign-ins you do not recognise.
 
 A removed admin's name stays in the Audit log and the Breach log against what they did.
 

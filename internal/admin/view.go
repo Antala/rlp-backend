@@ -37,6 +37,7 @@ var navigation = []link{
 	{"/admin/snapshots", "Snapshots", dataStewards},
 	{"/admin/breaches", "Breach log", privacyOfficers},
 	{"/admin/audit", "Audit log", auditReaders},
+	{"/admin/passkeys", "Passkeys", everyRole},
 }
 
 // Navigation is the links to the pages the signed-in admin may use.
