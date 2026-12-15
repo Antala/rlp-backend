@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rlp-backend
+spec:
+  # SQLite has a single writer, so there is never more than one.
+  replicas: 1
+  serviceName: rlp-backend
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rlp-backend
+          image: ghcr.io/antala/rlp-backend
+          args: [serve]
+          envFrom:
+            - configMapRef:
+                name: rlp-backend
+            - secretRef:
+                name: rlp-backend
+          ports:
+            - name: api
+              containerPort: 8080
+            - name: dashboard
+              containerPort: 8081
+          readinessProbe:
+            tcpSocket:
+              port: api
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rlp-backend-data

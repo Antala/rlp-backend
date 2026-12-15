@@ -5,3 +5,4 @@
 *.zip
 /data/
 .env
+deploy/kubernetes/secret.yaml
