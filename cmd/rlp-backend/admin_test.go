@@ -128,18 +128,14 @@ func TestWithdrawMarksTheWithdrawalWhenItsAudioCannotBeDeleted(t *testing.T) {
 	if _, err := rows.PutSpeaker(context.Background(), device, speaker, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	// Put a non-empty directory where the spoken consent belongs, which no one can remove as a file, root included.
 	consent := filepath.Join(env["RLP_DATA"], "blobs", "consent", speaker.Speaker+".wav")
-	if err := os.MkdirAll(filepath.Dir(consent), 0o700); err != nil {
+	if err := os.MkdirAll(consent, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(consent, []byte("made-up audio"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(consent, "made-up"), []byte("made-up audio"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A directory without write permission refuses to remove the file in it.
-	if err := os.Chmod(filepath.Dir(consent), 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(filepath.Dir(consent), 0o700) })
 
 	status, _, _ := runCommand(t, env, "withdraw", speaker.Speaker)
 
