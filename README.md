@@ -2,7 +2,7 @@
 
 Upload server for the [Refugee Language Project](../rlp-software). Phones running [rlp-app](../rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](../rlp-asr).
 
-TODO: the `backup` command and S3 storage are not built yet (issue Antala/rlp-software#23).
+To run it for a community, follow [`docs/deploy.md`](docs/deploy.md): Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway.
 
 ## Run
 
@@ -14,13 +14,17 @@ go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 ho
 go run ./cmd/rlp-backend enrol --device 3        # print a join text that rejoins device 3, keeping its uploads
 go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a speaker, as the privacy officer asks
 go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
+go run ./cmd/rlp-backend backup                  # store today's copy of the database; serve does this daily
+go run ./cmd/rlp-backend restore 2026-12-14      # with serve stopped: restore a day's backup, then replay later withdrawals
 ```
 
 A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
 
 | Variable | Meaning |
 |---|---|
-| `RLP_DATA` | Directory holding `rlp.sqlite` and `blobs/`. Required. |
+| `RLP_DATA` | Directory holding `rlp.sqlite`, and `blobs/` when `RLP_BLOB` is `fs`. Required. |
+| `RLP_BLOB` | Where audio, withdrawal markers and backups go: `fs` (the default) under `RLP_DATA`, or `s3`. |
+| `RLP_S3_ENDPOINT`, `RLP_S3_REGION`, `RLP_S3_BUCKET`, `RLP_S3_ACCESS_KEY`, `RLP_S3_SECRET_KEY` | With `RLP_BLOB=s3`: the service's origin, such as `https://s3.fr-par.scw.cloud` (`http://` for a local MinIO only), its region (asked of the service when empty), and a bucket that exists, with versioning off. |
 | `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. Required by `serve` and `enrol`. |
 | `RLP_LISTEN` | Address the device API listens on; `localhost:8080` by default. |
 | `RLP_ADMIN_LISTEN` | Address the dashboard listens on; `localhost:8081` by default, so it is reachable from this machine only. Set it to `RLP_LISTEN`'s value to serve both on one address, the dashboard under `/admin/`. |
@@ -65,6 +69,10 @@ go run ./cmd/rlp-backend admin invite --name "Operator" --role operator,data-ste
 
 Open the printed URL in a browser on the same machine and create a passkey. The session cookie is `Secure`; Chrome and Firefox keep such a cookie on `http://localhost`, and whether Safari does has not been tested here. If sign-in does not stick, serve the dashboard over TLS: run `caddy reverse-proxy --from localhost:8443 --to localhost:8081`, restart `serve` with `RLP_ADMIN_URL=https://localhost:8443`, and invite again.
 
+## Backups
+
+`serve` copies the database with `VACUUM INTO` when it starts and every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old; a Scaleway bucket made by `deploy/tofu` also expires them after 30 days. `restore DAY` replaces the database with that day's copy and then replays every `withdrawals/<speaker>` marker that has no tombstone, so a speaker who withdrew after the backup stays withdrawn. `serve` replays the markers too before it answers a request. [`docs/deploy.md`](docs/deploy.md) covers restoring and what a restore loses.
+
 ## Device API
 
 [`docs/api.md`](docs/api.md) is the contract between the server and the app. Upload bodies are the export's own rows; audio is a plain `PUT`, retried whole.
@@ -92,4 +100,5 @@ Requires Go 1.27 or later; `go.mod` pins the toolchain to Go 1.27.5, which Go do
 ```sh
 make test                                # go vet, go test -race, govulncheck, licence check
 make test-asr RLP_ASR=../rlp-asr          # a snapshot from a running server passes rlp-asr import-export (needs uv)
+make test-s3                             # the S3 blob store against MinIO from compose.yaml's dev profile (needs Docker)
 ```

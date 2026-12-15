@@ -17,14 +17,20 @@ internal/admin       the dashboard: passkeys, sessions, roles and aggregate page
 internal/httplog     log each request by route pattern, status and duration
 internal/reconcile   make the blob store match the rows
 internal/snapshot    write the export zip for rlp-asr
+internal/backup      daily database copies in the blob store, kept 30 days, and restore
 docs/api.md          the device API contract
+docs/deploy.md       running it: compose, Kubernetes, OpenTofu; backups and restore
+compose.yaml         backend and Caddy; the dev profile adds MinIO
+deploy/              Caddyfile, kubernetes/ (Kustomize), tofu/ (Scaleway; never applied from here)
 ```
 
-Verify with `make test` (vet, race tests, govulncheck, dependency licences), and with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes.
+Verify with `make test` (vet, race tests, govulncheck, dependency licences), with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes, and with `make test-s3` (Docker) when `internal/blob` changes.
 
 - The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
 - A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.
 - Logs carry the route pattern, status and duration only: never a path, a speaker id, an IP address or a user agent. Records carry days, never clock times.
 - The dashboard shows aggregates only: no recording text, no audio, and no speaker numbers except those of withdrawals. Admins are invited from the command line only, and sign in with passkeys only.
 - Tests use generated audio and made-up text. Never commit a recording, a transcript, a snapshot or a database.
+- A restore must replay the `withdrawals/` markers before serving; `serve` and `restore` both do. Nothing may serve a database without that replay.
+- Caddy writes no access log, and its error loggers that name an address or path stay excluded (`deploy/Caddyfile`).
 - Dependencies must be MIT, BSD, Apache-2.0, ISC or MPL-2.0; `make test` checks.
