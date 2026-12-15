@@ -69,18 +69,21 @@ func (store *Store) Redeem(ctx context.Context, codeHash, tokenHash []byte, now 
 }
 
 // Authenticate finds the device a token belongs to and records today as its last-seen day.
-// It fails with ErrUnauthorised for an unknown or revoked token.
+// It fails with ErrUnauthorised for an unknown token and ErrRevoked for a revoked device's token.
 func (store *Store) Authenticate(ctx context.Context, tokenHash []byte, today time.Time) (DeviceID, error) {
 	var device DeviceID
-	var lastSeen sql.NullString
+	var lastSeen, revoked sql.NullString
 	err := store.database.QueryRowContext(ctx,
-		"SELECT id, last_seen_on FROM devices WHERE token_hash = ? AND revoked_on IS NULL", tokenHash,
-	).Scan(&device, &lastSeen)
+		"SELECT id, last_seen_on, revoked_on FROM devices WHERE token_hash = ?", tokenHash,
+	).Scan(&device, &lastSeen, &revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrUnauthorised
 	}
 	if err != nil {
 		return 0, err
+	}
+	if revoked.Valid {
+		return 0, ErrRevoked
 	}
 	if lastSeen.String == day(today) {
 		return device, nil

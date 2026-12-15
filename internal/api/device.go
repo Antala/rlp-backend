@@ -82,10 +82,15 @@ func (server *Server) leave(response http.ResponseWriter, request *http.Request,
 }
 
 // authenticated admits a request bearing a device token that is known, not revoked and within its rate limit.
-// Failed authentications share one limit across every caller.
+// Missing, malformed and unknown tokens share one limit across every caller.
 func (server *Server) authenticated(handler deviceHandler) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		device, err := server.authenticate(request.Context(), request.Header.Get("Authorization"))
+		// Refuse a revoked device's token outside the shared limit, so that strangers cannot keep it from learning it was revoked.
+		if errors.Is(err, store.ErrRevoked) {
+			writeUnauthorised(response)
+			return
+		}
 		if errors.Is(err, store.ErrUnauthorised) {
 			if server.allow(response, server.failedAuthentications) {
 				writeUnauthorised(response)

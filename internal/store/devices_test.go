@@ -116,7 +116,7 @@ func TestAuthenticateRefusesARevokedDevice(t *testing.T) {
 
 	_, err := store.Authenticate(context.Background(), []byte("Phone 1"), today)
 
-	expectError(t, err, ErrUnauthorised)
+	expectError(t, err, ErrRevoked)
 }
 
 func TestRedeemingAReenrolmentReplacesTheTokenAndKeepsWhatTheDeviceOwns(t *testing.T) {

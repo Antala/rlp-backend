@@ -123,6 +123,30 @@ func TestDeviceDeleteRevokesTheToken(t *testing.T) {
 	expectError(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusUnauthorized, "unauthorised", "")
 }
 
+func TestDeviceRevokedTokenIsRefusedPastTheFailedAuthenticationLimit(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	expectStatus(t, f.do(t, request{method: http.MethodDelete, path: "/v1/device", token: token}), http.StatusNoContent)
+	unknown := request{method: http.MethodGet, path: "/v1/device", token: credential.NewDeviceToken()}
+	for range 10 {
+		expectError(t, f.do(t, unknown), http.StatusUnauthorized, "unauthorised", "")
+	}
+	expectError(t, f.do(t, unknown), http.StatusTooManyRequests, "rate_limited", "")
+
+	expectError(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusUnauthorized, "unauthorised", "")
+}
+
+func TestDeviceRevokedTokenDoesNotCountAgainstTheFailedAuthenticationLimit(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	expectStatus(t, f.do(t, request{method: http.MethodDelete, path: "/v1/device", token: token}), http.StatusNoContent)
+	for range 10 {
+		expectError(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusUnauthorized, "unauthorised", "")
+	}
+
+	expectError(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: credential.NewDeviceToken()}), http.StatusUnauthorized, "unauthorised", "")
+}
+
 func TestDeviceRequestsAreLimitedPerTokenToABurstOf30(t *testing.T) {
 	f := newFixture(t)
 	token := f.device(t)

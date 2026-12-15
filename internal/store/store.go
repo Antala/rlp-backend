@@ -35,6 +35,7 @@ var (
 	ErrRecordingUnknown = errors.New("store: recording unknown")
 	ErrSpeakerWithdrawn = errors.New("store: speaker withdrawn")
 	ErrUnauthorised     = errors.New("store: unknown, used or expired credential")
+	ErrRevoked          = errors.New("store: revoked device")
 	ErrDeviceUnknown    = errors.New("store: no such device")
 )
 

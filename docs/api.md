@@ -17,7 +17,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
   - audio: 1 to 1,048,576 bytes;
   - 120 requests a minute per token, burst 30;
   - 10 redemptions a minute in total;
-  - 10 failed authentications a minute in total, counting every request whose token is missing, malformed, unknown or revoked; past it, such a request gets `429` rather than `401`, and a valid token is unaffected;
+  - 10 failed authentications a minute in total, counting every request whose token is missing, malformed or unknown; past it, such a request gets `429` rather than `401`. A valid token is unaffected, and a revoked device's token always gets `401` and is not counted;
   - over a limit: `429 rate_limited` with `Retry-After` in seconds.
 - Every error has the shape `{"error": "<code>", "message": "<English sentence>", "field": "<name, only on 422>"}`. A message never echoes a submitted value.
 - Lengths are counted in Unicode code points.
