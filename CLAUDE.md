@@ -4,6 +4,9 @@ The Refugee Language Project's upload server: phones that have joined send what 
 
 ```
 cmd/rlp-backend      the binary and its commands
+internal/record      parse and check export rows; pure
+internal/wav         check a WAV header; pure
+internal/wavtest     generated sine WAVs for tests
 docs/api.md          the device API contract
 ```
 
