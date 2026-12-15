@@ -14,6 +14,9 @@ Upload server for the Refugee Language Project. Phones running [rlp-app](https:/
 export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
 go run ./cmd/rlp-backend serve                  # the device API on localhost:8080, the dashboard on localhost:8081
 go run ./cmd/rlp-backend admin invite --name "Operator" --role operator   # print a one-time URL to become an admin
+go run ./cmd/rlp-backend admin list             # each admin's number, name, roles and the day they were invited
+go run ./cmd/rlp-backend admin remove --id 3    # delete admin 3's passkeys and end their sessions
+go run ./cmd/rlp-backend admin roles --id 3 --role guardian   # replace admin 3's roles and end their sessions
 go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 hour, for one phone
 go run ./cmd/rlp-backend enrol --device 3        # print a join text that rejoins device 3, keeping its uploads
 go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a speaker, as the privacy officer asks
@@ -51,11 +54,11 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Audit log | | yes | yes | |
 
 - **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
-- **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated.
+- **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated. `admin remove --id N` deletes an admin's passkeys and ends their sessions, keeping their name in the audit and breach logs; `admin roles --id N --role ROLES` replaces their roles and ends their sessions. Neither leaves a role with no admin unless given `--allow-last`.
 - **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
 - **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.
 - **Requests from other sites** that change anything are refused (`net/http.CrossOriginProtection`). Every response carries a strict Content-Security-Policy, HSTS, `nosniff` and `Referrer-Policy: no-referrer`. The only script is the passkey ceremony, one static file.
-- **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number) for each change, sign-in and sign-out, and for `admin invite`, `enrol` and `withdraw` on the command line. It cannot be changed or deleted, and records no address or time of day.
+- **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number) for each change, sign-in and sign-out, and for `admin invite`, `admin remove`, `admin roles`, `enrol` and `withdraw` on the command line. It cannot be changed or deleted, and records no address or time of day.
 - **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
 - **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
 

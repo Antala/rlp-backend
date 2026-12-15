@@ -97,8 +97,21 @@ Run each in `/opt/rlp`:
 | Withdraw a speaker | `sudo docker compose exec backend /rlp-backend withdraw spk-3fa29c` (or the dashboard's Withdrawals page) |
 | See the logs | `sudo docker compose logs backend` |
 | Take a backup now | `sudo docker compose exec backend /rlp-backend backup` |
+| List the admins | `sudo docker compose exec backend /rlp-backend admin list` |
+| Remove an admin | `sudo docker compose exec backend /rlp-backend admin remove --id 3` |
+| Change an admin's roles | `sudo docker compose exec backend /rlp-backend admin roles --id 3 --role data-steward,guardian` |
 
 Label a phone with something like "Phone 3", never a person's name.
+
+### Admins
+
+`admin list` shows each admin's number, name, roles and the day they were invited. An admin who accepted two invitations, for a passkey on two devices, is listed twice.
+
+When an admin leaves, or their passkey may be in someone else's hands, run `admin remove --id N` for each of their numbers. It deletes their passkeys and ends their sessions at once: their next click on the dashboard goes to the sign-in page, and their passkey no longer signs in. Their name stays in the audit and breach logs. To give them access again, invite them again.
+
+`admin roles --id N --role ROLES` replaces an admin's roles with `ROLES` and ends their sessions, so they next sign in with the new roles.
+
+Both are recorded in the audit log. Neither will remove the last admin holding a role, or take that role from them; the command names the role and stops. Invite the replacement first, or, if the server should be left without that role, add `--allow-last`.
 
 ### Update
 

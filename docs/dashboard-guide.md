@@ -17,7 +17,7 @@ An admin holds one role or several. You see only the pages your roles allow; any
 | privacy officer | Overview, Withdrawals, Breach log, Audit log | Withdraw a speaker by number, follow withdrawals, record a breach |
 | guardian | Overview, as rounded totals | Keep an eye on how much has been collected, for the community |
 
-Nobody can give themselves or anyone else a role on the dashboard. Admins are invited from the server's command line, by whoever runs the server.
+Nobody can give themselves or anyone else a role on the dashboard. Admins are invited, removed and given new roles from the server's command line, by whoever runs the server.
 
 ## Getting started
 
@@ -154,7 +154,7 @@ An entry cannot be changed or deleted. To correct one, record a new entry that s
 
 ## Audit log: data steward and privacy officer
 
-Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations, join codes, withdrawals and restores made on the server's command line. The page shows the latest 500, newest first.
+Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations, admin removals and role changes, join codes, withdrawals and restores made on the server's command line. The page shows the latest 500, newest first.
 
 ![The Audit log, listing actions by day](images/dashboard-audit.png)
 
@@ -196,4 +196,10 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 An admin who has lost a passkey but has a second one signs in with that. One who has lost every passkey needs a new invitation from whoever runs the server.
 
-The dashboard cannot yet remove an admin, change an admin's roles, list the admins or sign another admin out. An admin who leaves, or whose passkey may be in someone else's hands, can still sign in. Tell whoever runs the server, and record it in the Breach log if a passkey may be in someone else's hands. TODO: let whoever runs the server remove an admin and end their sessions (Antala/rlp-backend#5).
+When an admin leaves, or a passkey may be in someone else's hands, tell whoever runs the server. They remove that admin's account from the command line: its passkeys stop working and any open session goes back to the sign-in page on its next click. An admin with two passkeys has two accounts, so both are removed. If a passkey may be in someone else's hands, also record it in the Breach log, and look through the Audit log for sign-ins you do not recognise.
+
+A removed admin's name stays in the Audit log and the Breach log against what they did.
+
+Whoever runs the server can also change an admin's roles. The admin is signed out, and has the new roles when they next sign in.
+
+The server will not remove the last admin who holds a role, or take that role away from them, unless told to on purpose, so it is not left without, say, a privacy officer by mistake. Invite the replacement first.
