@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars and fill in. It is kept out of git.
+# TODO: region stays unset until the community has decided where its recordings are kept.
+region             = ""
+project_id         = ""
+domain             = "rlp.example.org"
+bucket_name        = "rlp-example"
+admin_principal    = "user_id:"
+ssh_allowed_ranges = ["203.0.113.7/32"]
