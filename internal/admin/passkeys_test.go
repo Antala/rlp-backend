@@ -236,3 +236,47 @@ func TestCsrfCrossOriginPasskeyCeremoniesAreRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestPasskeysSignInWithAPasskeyIsFresh(t *testing.T) {
+	f := newFixture(t)
+	passkey, _ := f.register(t, f.invite(t, RoleGuardian))
+	f.clock.Advance(time.Hour)
+
+	signedIn := f.signInWith(t, passkey)
+
+	expectStatus(t, signedIn, http.StatusOK)
+	expectStatus(t, f.get(t, "/admin/passkeys/new", sessionFrom(t, signedIn)), http.StatusOK)
+}
+
+func TestPasskeysConfirmedSessionStaysFreshFor5Minutes(t *testing.T) {
+	f := newFixture(t)
+	passkey, session := f.register(t, f.invite(t, RoleGuardian))
+	f.clock.Advance(time.Hour)
+
+	expectStatus(t, f.confirm(t, session, passkey), http.StatusOK)
+
+	f.clock.Advance(5*time.Minute - time.Second)
+	expectStatus(t, f.get(t, "/admin/passkeys/new", session), http.StatusOK)
+	f.clock.Advance(time.Second)
+	expectRedirect(t, f.get(t, "/admin/passkeys/new", session), "/admin/passkeys/confirm")
+}
+
+func TestPasskeysSessionTheServerSawNoPasskeyUsedOnIsStale(t *testing.T) {
+	f := newFixture(t)
+	session := f.signIn(t, RoleGuardian)
+
+	expectRedirect(t, f.get(t, "/admin/passkeys/new", session), "/admin/passkeys/confirm")
+	expectStatus(t, f.postJSONAs(t, "/admin/passkeys/new/begin", session, nameBody(t, "work laptop")), http.StatusForbidden)
+}
+
+func TestPasskeysRestartMakesEverySessionConfirmAgain(t *testing.T) {
+	f := newFixture(t)
+	passkey, session := f.register(t, f.invite(t, RoleGuardian))
+
+	f.restart(t)
+
+	expectStatus(t, f.get(t, "/admin/passkeys", session), http.StatusOK)
+	expectRedirect(t, f.get(t, "/admin/passkeys/new", session), "/admin/passkeys/confirm")
+	expectStatus(t, f.confirm(t, session, passkey), http.StatusOK)
+	expectStatus(t, f.get(t, "/admin/passkeys/new", session), http.StatusOK)
+}

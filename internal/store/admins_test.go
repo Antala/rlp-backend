@@ -103,7 +103,7 @@ func TestSessionIsExtendedByUseAndEndsAfterTheIdleLimit(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
 	idle := 8 * time.Hour
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(idle)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(idle)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -123,7 +123,7 @@ func TestSessionIsExtendedByUseAndEndsAfterTheIdleLimit(t *testing.T) {
 func TestDeletedSessionIsUnauthorised(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -146,7 +146,7 @@ func givenSignedInAdmin(t *testing.T, store *Store, handle string, roles ...stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return admin
@@ -190,7 +190,7 @@ func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList
 	store := openStore(t)
 	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
 	staying := givenSignedInAdmin(t, store, "staying", "operator")
-	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -377,24 +377,40 @@ func TestAddPasskeyRefusesARemovedAdmin(t *testing.T) {
 	}
 }
 
-func TestSessionKnowsWhenItLastProvedAPasskey(t *testing.T) {
-	store := openStore(t)
-	admin := givenAdmin(t, store)
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now, now.Add(time.Hour)); err != nil {
+func TestSessionsKeepNoClockTimeOnceMigrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	found, err := store.Session(context.Background(), []byte("session"), now.Add(10*time.Minute), time.Hour)
-	if err != nil || !found.ProvedAt.Equal(now) {
-		t.Fatalf("proved at %v (%v), want %v", found.ProvedAt, err, now)
+	for _, statement := range migrations[:10] {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := store.ProveSession(context.Background(), []byte("session"), now.Add(20*time.Minute)); err != nil {
+	for _, statement := range []string{
+		"PRAGMA user_version = 10",
+		"INSERT INTO admins (id, name, roles, user_handle, created_on, invited_on) VALUES (1, 'Made-up Admin', 'operator', x'01', '2026-12-01', '2026-12-01')",
+		fmt.Sprintf("INSERT INTO admin_sessions (token_hash, admin_id, expires_at, proved_at) VALUES (x'02', 1, %d, %d)", now.Add(time.Hour).Unix(), now.Unix()),
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database.Close()
+
+	store, err := Open(context.Background(), path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 
-	found, err = store.Session(context.Background(), []byte("session"), now.Add(21*time.Minute), time.Hour)
-	if err != nil || !found.ProvedAt.Equal(now.Add(20*time.Minute)) {
-		t.Errorf("proved at %v (%v), want 20 minutes later", found.ProvedAt, err)
+	if columns := count(t, store, "SELECT count(*) FROM pragma_table_info('admin_sessions') WHERE name = 'proved_at'"); columns != 0 {
+		t.Error("admin_sessions still has proved_at")
+	}
+	found, err := store.Session(context.Background(), []byte{0x02}, now, time.Hour)
+	if err != nil || found.ID != 1 {
+		t.Errorf("session: admin %d (%v), want the admin still signed in", found.ID, err)
 	}
 }
 

@@ -43,6 +43,7 @@ type Server struct {
 	finishWithdrawals func(context.Context)
 	webAuthn          *webauthn.WebAuthn
 	ceremonies        *ceremonies
+	proofs            *proofs
 	templates         map[string]*template.Template
 	handler           http.Handler
 }
@@ -68,6 +69,7 @@ func New(config Config) (*Server, error) {
 		finishWithdrawals: config.FinishWithdrawals,
 		webAuthn:          webAuthn,
 		ceremonies:        newCeremonies(),
+		proofs:            newProofs(),
 		templates:         templates,
 	}
 	routes := server.routes()
@@ -148,23 +150,23 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 
 type adminHandler func(http.ResponseWriter, *http.Request, store.Admin)
 
-type sessionHandler func(http.ResponseWriter, *http.Request, store.Session)
+type sessionHandler func(http.ResponseWriter, *http.Request, session)
 
 // page admits a request from a signed-in admin holding one of allowed, sending anyone else to sign in.
 func (server *Server) page(allowed []Role, handler adminHandler) http.HandlerFunc {
-	return server.sessionPage(func(response http.ResponseWriter, request *http.Request, session store.Session) {
-		if !holdsAny(session.Roles, allowed) {
+	return server.sessionPage(func(response http.ResponseWriter, request *http.Request, signedIn session) {
+		if !holdsAny(signedIn.Roles, allowed) {
 			server.renderMessage(response, http.StatusForbidden, "Not allowed", "Your role does not include this page.")
 			return
 		}
-		handler(response, request, session.Admin)
+		handler(response, request, signedIn.Admin)
 	})
 }
 
 // sessionPage admits a request from any signed-in admin, sending anyone else to sign in.
 func (server *Server) sessionPage(handler sessionHandler) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
-		session, err := server.signedIn(request)
+		signedIn, err := server.signedIn(request)
 		if errors.Is(err, store.ErrUnauthorised) {
 			http.Redirect(response, request, "/admin/sign-in", http.StatusSeeOther)
 			return
@@ -173,14 +175,14 @@ func (server *Server) sessionPage(handler sessionHandler) http.HandlerFunc {
 			server.renderFailure(response)
 			return
 		}
-		handler(response, request, session)
+		handler(response, request, signedIn)
 	}
 }
 
 // sessionCeremony admits a passkey ceremony request from any signed-in admin, answering anyone else in JSON.
 func (server *Server) sessionCeremony(handler sessionHandler) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
-		session, err := server.signedIn(request)
+		signedIn, err := server.signedIn(request)
 		if errors.Is(err, store.ErrUnauthorised) {
 			writeJSONError(response, http.StatusUnauthorized, "signed_out", "You are signed out. Sign in again.")
 			return
@@ -189,7 +191,7 @@ func (server *Server) sessionCeremony(handler sessionHandler) http.HandlerFunc {
 			writeCeremonyFailure(response, err)
 			return
 		}
-		handler(response, request, session)
+		handler(response, request, signedIn)
 	}
 }
 

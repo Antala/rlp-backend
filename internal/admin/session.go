@@ -24,22 +24,31 @@ func sessionHash(request *http.Request) ([]byte, bool) {
 	return credential.Hash(cookie.Value), true
 }
 
-// signedIn finds the session the request carries, extending it.
-// It fails with store.ErrUnauthorised when there is no live session.
-func (server *Server) signedIn(request *http.Request) (store.Session, error) {
-	hash, found := sessionHash(request)
-	if !found {
-		return store.Session{}, store.ErrUnauthorised
-	}
-	return server.rows.Session(request.Context(), hash, server.now(), sessionIdleLimit)
+// session is a signed-in admin, and the stored form of their session token.
+type session struct {
+	store.Admin
+	hash []byte
 }
 
-// startSession signs the admin in on this browser.
+// signedIn finds the session the request carries, extending it.
+// It fails with store.ErrUnauthorised when there is no live session.
+func (server *Server) signedIn(request *http.Request) (session, error) {
+	hash, found := sessionHash(request)
+	if !found {
+		return session{}, store.ErrUnauthorised
+	}
+	admin, err := server.rows.Session(request.Context(), hash, server.now(), sessionIdleLimit)
+	return session{Admin: admin, hash: hash}, err
+}
+
+// startSession signs the admin in on this browser, with a passkey just used.
 func (server *Server) startSession(ctx context.Context, response http.ResponseWriter, admin store.AdminID) error {
 	token := newSessionToken()
-	if err := server.rows.CreateSession(ctx, credential.Hash(token), admin, server.now(), server.now().Add(sessionIdleLimit)); err != nil {
+	hash := credential.Hash(token)
+	if err := server.rows.CreateSession(ctx, hash, admin, server.now().Add(sessionIdleLimit)); err != nil {
 		return err
 	}
+	server.proofs.prove(hash, server.now())
 	http.SetCookie(response, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
@@ -57,10 +66,12 @@ func (server *Server) signOut(response http.ResponseWriter, request *http.Reques
 		server.renderFailure(response)
 		return
 	}
-	if err := server.rows.DeleteSession(request.Context(), credential.Hash(cookie.Value)); err != nil {
+	hash := credential.Hash(cookie.Value)
+	if err := server.rows.DeleteSession(request.Context(), hash); err != nil {
 		server.renderFailure(response)
 		return
 	}
+	server.proofs.forget(hash)
 	if err := server.audit(request.Context(), admin.ID, "sign-out", adminTarget(admin.ID)); err != nil {
 		server.renderFailure(response)
 		return

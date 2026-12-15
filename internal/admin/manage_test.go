@@ -16,7 +16,7 @@ func (f *fixture) adminOf(t *testing.T, session string) store.Admin {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return signedIn.Admin
+	return signedIn
 }
 
 func (f *fixture) expectLastAudit(t *testing.T, action, target string) {

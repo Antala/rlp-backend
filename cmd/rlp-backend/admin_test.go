@@ -231,7 +231,7 @@ func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminI
 		t.Fatal(err)
 	}
 	session := []byte("session " + name)
-	if err := rows.CreateSession(context.Background(), session, admin, time.Now(), time.Now().Add(time.Hour)); err != nil {
+	if err := rows.CreateSession(context.Background(), session, admin, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return admin, session
