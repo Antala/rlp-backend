@@ -27,16 +27,18 @@ func randomBytes(count int) []byte {
 	return bytes
 }
 
-// Speaker has every scope and spoken consent.
+// Speaker has every scope, spoken consent and a consent version.
 func Speaker() record.Speaker {
 	id := SpeakerID()
 	consentAudio := "consent/" + id + ".wav"
+	consentVersion := "made-up-1"
 	return record.Speaker{
-		Speaker:      id,
-		Variety:      "kyu",
-		Scopes:       []string{"phrasebook", "training", "share"},
-		ConsentAudio: &consentAudio,
-		ConsentedOn:  "2026-12-01",
+		Speaker:        id,
+		Variety:        "kyu",
+		Scopes:         []string{"phrasebook", "training", "share"},
+		ConsentAudio:   &consentAudio,
+		ConsentedOn:    "2026-12-01",
+		ConsentVersion: &consentVersion,
 	}
 }
 

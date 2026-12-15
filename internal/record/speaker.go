@@ -18,7 +18,9 @@ type Speaker struct {
 	Scopes       []string `json:"scopes"`
 	ConsentAudio *string  `json:"consent_audio"`
 	ConsentedOn  string   `json:"consented_on"`
-	Withdrawn    bool     `json:"withdrawn"`
+	// ConsentVersion is the version of the consent explanation the speaker heard; nil for a speaker registered before versions.
+	ConsentVersion *string `json:"consent_version"`
+	Withdrawn      bool    `json:"withdrawn"`
 }
 
 func (speaker Speaker) Equal(other Speaker) bool {
@@ -27,6 +29,7 @@ func (speaker Speaker) Equal(other Speaker) bool {
 		slices.Equal(speaker.Scopes, other.Scopes) &&
 		equalOptional(speaker.ConsentAudio, other.ConsentAudio) &&
 		speaker.ConsentedOn == other.ConsentedOn &&
+		equalOptional(speaker.ConsentVersion, other.ConsentVersion) &&
 		speaker.Withdrawn == other.Withdrawn
 }
 
@@ -41,7 +44,7 @@ func (speaker Speaker) MayBeHeld() bool {
 
 // ParseSpeaker parses the body of PUT /v1/speakers/{speaker}, where pathSpeaker is the path's id.
 func ParseSpeaker(body []byte, pathSpeaker string, today time.Time) (Speaker, error) {
-	fields, err := parseObject(body, []string{"speaker", "variety", "scopes", "consent_audio", "consented_on", "withdrawn"})
+	fields, err := parseObject(body, []string{"speaker", "variety", "scopes", "consent_audio", "consented_on", "consent_version", "withdrawn"})
 	if err != nil {
 		return Speaker{}, err
 	}
@@ -66,6 +69,14 @@ func ParseSpeaker(body []byte, pathSpeaker string, today time.Time) (Speaker, er
 	if err := checkDay("consented_on", speaker.ConsentedOn, today); err != nil {
 		return Speaker{}, err
 	}
+	if version := speaker.ConsentVersion; version != nil {
+		if *version == "" {
+			return Speaker{}, invalid("consent_version", "A consent version must be null or not empty.")
+		}
+		if err := checkLength("consent_version", *version, 64); err != nil {
+			return Speaker{}, err
+		}
+	}
 	if err := checkConsent(speaker); err != nil {
 		return Speaker{}, err
 	}
@@ -88,6 +99,9 @@ func decodeSpeaker(fields object) (Speaker, error) {
 		return Speaker{}, err
 	}
 	if speaker.ConsentedOn, err = fields.text("consented_on"); err != nil {
+		return Speaker{}, err
+	}
+	if speaker.ConsentVersion, err = fields.optionalText("consent_version"); err != nil {
 		return Speaker{}, err
 	}
 	if speaker.Withdrawn, err = fields.boolean("withdrawn"); err != nil {
@@ -140,6 +154,9 @@ func CheckSpeakerChange(stored, incoming Speaker) error {
 	}
 	if incoming.ConsentedOn != stored.ConsentedOn {
 		return &Error{Code: CodeImmutable, Field: "consented_on", Message: "A speaker's consent day cannot change."}
+	}
+	if !equalOptional(incoming.ConsentVersion, stored.ConsentVersion) {
+		return &Error{Code: CodeImmutable, Field: "consent_version", Message: "The consent explanation a speaker heard cannot change."}
 	}
 	return nil
 }

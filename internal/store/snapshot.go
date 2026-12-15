@@ -61,9 +61,9 @@ func readSpeakers(ctx context.Context, transaction *sql.Tx) ([]SpeakerContent, e
 }
 
 func readTombstones(ctx context.Context, transaction *sql.Tx) ([]record.Speaker, error) {
-	return readRows(ctx, transaction, "SELECT speaker, variety, consented_on FROM tombstones WHERE variety IS NOT NULL ORDER BY rowid", func(rows *sql.Rows) (record.Speaker, error) {
+	return readRows(ctx, transaction, "SELECT speaker, variety, consented_on, consent_version FROM tombstones WHERE variety IS NOT NULL ORDER BY rowid", func(rows *sql.Rows) (record.Speaker, error) {
 		speaker := record.Speaker{Scopes: []string{}, Withdrawn: true}
-		err := rows.Scan(&speaker.Speaker, &speaker.Variety, &speaker.ConsentedOn)
+		err := rows.Scan(&speaker.Speaker, &speaker.Variety, &speaker.ConsentedOn, &speaker.ConsentVersion)
 		return speaker, err
 	})
 }
