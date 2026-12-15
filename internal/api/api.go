@@ -65,7 +65,7 @@ func New(config Config) *Server {
 	return server
 }
 
-// ServeHTTP logs the route pattern, status and duration of each request, and nothing else about it.
+// ServeHTTP logs the route pattern, status and duration of each failed request, and nothing else about it.
 func (server *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	server.handler.ServeHTTP(response, request)
 }

@@ -25,6 +25,12 @@ services:
     ports:
       # The dashboard, on this machine only; reach it through an SSH tunnel.
       - 127.0.0.1:8081:8081
+    # Docker timestamps each line it keeps, so keep few lines.
+    logging:
+      driver: local
+      options:
+        max-size: 1m
+        max-file: "2"
 
   caddy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7

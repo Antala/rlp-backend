@@ -59,6 +59,8 @@ TODO: no release has been published yet. Until then, build the image yourself on
 
 Caddy gets a certificate from Let's Encrypt by itself. It writes no access log, and drops the error logs that would name a visitor's address or the page they asked for.
 
+The backend logs only failed requests, each by its route pattern, status and duration, and writes no time. Docker adds its own timestamp to each of these few lines; `compose.yaml` keeps them with Docker's `local` log driver, in at most two files of 1 MB, so old lines are overwritten.
+
 ### Reach the dashboard
 
 The dashboard is not on the internet. It listens on the server itself, on `localhost:8081`. Reach it one of two ways.

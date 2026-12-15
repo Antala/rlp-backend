@@ -14,6 +14,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/admin"
 	"github.com/Antala/rlp-backend/internal/api"
+	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/reconcile"
 )
 
@@ -46,7 +47,7 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	}
 	defer rows.Close()
 
-	logger := slog.New(slog.NewJSONHandler(logOutput, nil))
+	logger := httplog.New(logOutput)
 	// Replay before serving, so that a database restored from backup never serves a speaker who has since withdrawn.
 	replayed, err := reconcile.ReplayWithdrawals(ctx, rows, blobs, time.Now().UTC())
 	if err != nil {

@@ -10,7 +10,7 @@ import (
 	"github.com/Antala/rlp-backend/internal/recordtest"
 )
 
-func TestLogCarriesTheRoutePatternStatusAndDurationOnly(t *testing.T) {
+func TestLogCarriesTheRoutePatternStatusAndDurationOfFailuresOnly(t *testing.T) {
 	f := newFixture(t)
 	token := f.device(t)
 	speaker, recording := f.givenSpeaker(t, token)
@@ -20,8 +20,8 @@ func TestLogCarriesTheRoutePatternStatusAndDurationOnly(t *testing.T) {
 
 	lines := strings.Split(strings.TrimSpace(f.log.String()), "\n")
 
-	if len(lines) != 5 {
-		t.Fatalf("%d log lines, want one per request:\n%s", len(lines), f.log.String())
+	if len(lines) != 2 {
+		t.Fatalf("%d log lines, want one per failed request:\n%s", len(lines), f.log.String())
 	}
 	for _, secret := range []string{speaker.Speaker, recording.ID, token, "192.0.2.1", "/v1/speakers/spk", "/v1/nowhere"} {
 		if strings.Contains(f.log.String(), secret) {
@@ -39,12 +39,12 @@ func TestLogCarriesTheRoutePatternStatusAndDurationOnly(t *testing.T) {
 			keys = append(keys, key)
 		}
 		slices.Sort(keys)
-		if !slices.Equal(keys, []string{"duration_ms", "level", "msg", "route", "status", "time"}) {
-			t.Errorf("keys = %v, want route, status and duration_ms besides slog's own", keys)
+		if !slices.Equal(keys, []string{"duration_ms", "level", "msg", "route", "status"}) {
+			t.Errorf("keys = %v, want route, status and duration_ms besides level and msg", keys)
 		}
 		routes = append(routes, entry["route"].(string))
 	}
-	want := []string{"PUT /v1/speakers/{speaker}", "PUT /v1/recordings/{id}", "PUT /v1/speakers/{speaker}", "unmatched", "PUT /v1/speakers/{speaker}"}
+	want := []string{"PUT /v1/speakers/{speaker}", "unmatched"}
 	if !slices.Equal(routes, want) {
 		t.Errorf("routes = %v, want %v", routes, want)
 	}

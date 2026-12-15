@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/blob"
 	"github.com/Antala/rlp-backend/internal/credential"
+	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/record"
 	"github.com/Antala/rlp-backend/internal/recordtest"
 	"github.com/Antala/rlp-backend/internal/store"
@@ -60,7 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	f.server = New(Config{
 		Rows:   rows,
 		Blobs:  f.blobs,
-		Logger: slog.New(slog.NewJSONHandler(f.log, nil)),
+		Logger: httplog.New(f.log),
 		Now:    f.clock.Now,
 	})
 	return f

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Antala/rlp-backend/internal/credential"
+	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -67,7 +67,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.server, err = New(Config{
 		Rows:      rows,
-		Logger:    slog.New(slog.NewJSONHandler(f.log, nil)),
+		Logger:    httplog.New(f.log),
 		Now:       f.clock.Now,
 		URL:       dashboardURL,
 		PublicURL: "https://rlp.example",

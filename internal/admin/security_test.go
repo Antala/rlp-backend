@@ -143,14 +143,16 @@ func TestHeadersArePresentOnEveryAdminResponse(t *testing.T) {
 	}
 }
 
-func TestLogCarriesTheRoutePatternStatusAndDurationOnly(t *testing.T) {
+func TestLogCarriesTheRoutePatternStatusAndDurationOfFailuresOnly(t *testing.T) {
 	f := newFixture(t)
 	session := f.signIn(t, RolePrivacyOfficer)
 	f.post(t, "/admin/withdrawals", session, url.Values{"speaker": {"spk-0a0b0c"}})
+	f.post(t, "/admin/withdrawals", session, url.Values{"speaker": {"spk-0a0b0"}})
 	invite := f.invite(t, RoleGuardian)
 	f.get(t, "/admin/invite/"+invite, "")
+	f.get(t, "/admin/invite/"+invite+"x", "")
 
-	for _, secret := range []string{"spk-0a0b0c", invite, session, "/admin/invite/rlpi"} {
+	for _, secret := range []string{"spk-0a0b0", invite, session, "/admin/invite/rlpi"} {
 		if strings.Contains(f.log.String(), secret) {
 			t.Errorf("log contains %q:\n%s", secret, f.log.String())
 		}
