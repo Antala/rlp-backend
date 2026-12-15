@@ -2,14 +2,17 @@
 
 Upload server for the [Refugee Language Project](../rlp-software). Phones running [rlp-app](../rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](../rlp-asr).
 
-TODO: the commands `withdraw` and `backup`, S3 storage and the admin dashboard are not built yet (issue Antala/rlp-software#23).
+TODO: the `backup` command and S3 storage are not built yet (issue Antala/rlp-software#23).
 
 ## Run
 
 ```sh
 export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
-go run ./cmd/rlp-backend serve                  # the device API on localhost:8080
+go run ./cmd/rlp-backend serve                  # the device API on localhost:8080, the dashboard on localhost:8081
+go run ./cmd/rlp-backend admin invite --name "Operator" --role operator   # print a one-time URL to become an admin
 go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 hour, for one phone
+go run ./cmd/rlp-backend enrol --device 3        # print a join text that rejoins device 3, keeping its uploads
+go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a speaker, as the privacy officer asks
 go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
 ```
 
@@ -18,10 +21,46 @@ A snapshot holds what an export would: every speaker, withdrawn ones as a withdr
 | Variable | Meaning |
 |---|---|
 | `RLP_DATA` | Directory holding `rlp.sqlite` and `blobs/`. Required. |
-| `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. |
-| `RLP_LISTEN` | Address `serve` listens on; `localhost:8080` by default. |
+| `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. Required by `serve` and `enrol`. |
+| `RLP_LISTEN` | Address the device API listens on; `localhost:8080` by default. |
+| `RLP_ADMIN_LISTEN` | Address the dashboard listens on; `localhost:8081` by default, so it is reachable from this machine only. Set it to `RLP_LISTEN`'s value to serve both on one address, the dashboard under `/admin/`. |
+| `RLP_ADMIN_URL` | The dashboard's origin as admins' browsers reach it, such as `https://admin.rlp.example`; `http://` and `RLP_ADMIN_LISTEN` by default. Passkeys are bound to its host name, which cannot be an IP address. |
 
 Label a device with something like "Phone 3", never a person's name.
+
+## Dashboard
+
+The dashboard shows what the server holds in aggregate, and lets each role do its own job. It never shows recording text, audio or a list of speakers; the only speaker numbers on it are those of withdrawals.
+
+| Page | operator | data-steward | privacy-officer | guardian |
+|---|---|---|---|---|
+| Overview: recordings and hours by text status, variety and scope; speakers; checks | yes | yes | yes | yes |
+| Devices: join code (QR), rejoin code, rename, revoke; uploads and last-seen day | yes | | | |
+| Withdrawals: each with its progress (server copies, snapshots destroyed, backups aged out) | | yes | yes | |
+| Withdraw a speaker by number | | | yes | |
+| Snapshots: the register; mark one destroyed | | yes | | |
+| Breach log | | | yes | |
+| Audit log | | yes | yes | |
+
+- **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated.
+- **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
+- **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.
+- **Requests from other sites** that change anything are refused (`net/http.CrossOriginProtection`). Every response carries a strict Content-Security-Policy, HSTS, `nosniff` and `Referrer-Policy: no-referrer`. The only script is the passkey ceremony, one static file.
+- **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number) for each change, sign-in and sign-out, and for `admin invite`, `enrol` and `withdraw` on the command line. It cannot be changed or deleted, and records no address or time of day.
+- **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
+- **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
+
+Each admin should register a passkey on two devices, by accepting two invitations. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-software#23).
+
+### Walk the dashboard locally
+
+```sh
+export RLP_DATA=$(mktemp -d) RLP_PUBLIC_URL=http://localhost:8080
+go run ./cmd/rlp-backend serve &
+go run ./cmd/rlp-backend admin invite --name "Operator" --role operator,data-steward,privacy-officer,guardian
+```
+
+Open the printed URL in a browser on the same machine and create a passkey. The session cookie is `Secure`; Chrome and Firefox keep such a cookie on `http://localhost`, and whether Safari does has not been tested here. If sign-in does not stick, serve the dashboard over TLS: run `caddy reverse-proxy --from localhost:8443 --to localhost:8081`, restart `serve` with `RLP_ADMIN_URL=https://localhost:8443`, and invite again.
 
 ## Device API
 
@@ -35,7 +74,7 @@ Recordings come from refugees whose families may still be in a conflict zone.
 - Each speaker and recording belongs to the device that first uploaded it, by a server-issued enrolment id, never a hardware id. Only that device can change or withdraw them. The enrolment id never appears in a snapshot.
 - A withdrawal, from the phone or the privacy officer, deletes the speaker's audio, spoken consent, recordings and every check touching them, in one transaction. A tombstone keeps the speaker id, variety, consent day and withdrawal day, so the speaker is never re-created, and an empty `withdrawals/<speaker>` object is written to the blob store so a restore from backup can replay the withdrawal.
 - Audio that no row accounts for is deleted.
-- The server never stores IP addresses or user agents, and never logs a request path. Records carry days only.
+- The server never stores IP addresses or user agents, and never logs a request path. Records, the audit log included, carry days only.
 - Tests use generated sine waves and made-up text, never real speech.
 
 ## Licences

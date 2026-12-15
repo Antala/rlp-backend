@@ -11,7 +11,10 @@ internal/recordtest  made-up rows with random ids for tests
 internal/store       SQLite rows, ownership, withdrawal and tombstones
 internal/blob        audio and spoken consent by key
 internal/credential  enrolment codes and device tokens
+internal/enrolment   issue join codes for new and returning devices
 internal/api         the device API
+internal/admin       the dashboard: passkeys, sessions, roles and aggregate pages
+internal/httplog     log each request by route pattern, status and duration
 internal/reconcile   make the blob store match the rows
 internal/snapshot    write the export zip for rlp-asr
 docs/api.md          the device API contract
@@ -22,5 +25,6 @@ Verify with `make test` (vet, race tests, govulncheck, dependency licences), and
 - The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
 - A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.
 - Logs carry the route pattern, status and duration only: never a path, a speaker id, an IP address or a user agent. Records carry days, never clock times.
+- The dashboard shows aggregates only: no recording text, no audio, and no speaker numbers except those of withdrawals. Admins are invited from the command line only, and sign in with passkeys only.
 - Tests use generated audio and made-up text. Never commit a recording, a transcript, a snapshot or a database.
 - Dependencies must be MIT, BSD, Apache-2.0, ISC or MPL-2.0; `make test` checks.

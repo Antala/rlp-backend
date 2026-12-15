@@ -11,6 +11,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 - Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads.
 - Each speaker and recording belongs to the device that first uploaded it. Another device gets `409 owned_elsewhere`.
 - A withdrawn speaker's tombstone belongs to the same device. Another device sending that speaker id gets `409 owned_elsewhere`, never `410`, so two phones that drew the same id cannot withdraw each other's speaker.
+- A privacy officer can also withdraw a speaker by number, on the dashboard or with `rlp-backend withdraw`. If the server holds the speaker, the tombstone keeps the speaker's device, as above. If it never has, the tombstone has no device, and **every** device that later sends that speaker id, in any request, gets `410 speaker_withdrawn`, so whichever phone holds the speaker withdraws them too. A phone whose own, different speaker happens to have drawn the same id withdraws that speaker as well; officers should withdraw a number only on the speaker's word.
 - Limits:
   - JSON bodies: 16 KiB (`413 too_large`);
   - audio: 1 to 1,048,576 bytes;
@@ -42,6 +43,8 @@ The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars
 | `GET /v1/device` | | `204` (token valid; updates last-seen day) | `401` |
 | `DELETE /v1/device` | | `204` (the phone leaves; token revoked) | `401` |
 
+A join code is for a new device or, when the operator makes a rejoin code for an enrolled device (dashboard Devices page, or `rlp-backend enrol --device <id>`), for that device. Redeeming a rejoin code answers the same `201` with a new token, which replaces the device's old one, revoked or not; the device keeps the speakers, recordings and tombstones it owns. This is how a phone that left, lost its Keychain or was revoked uploads its own speakers again instead of meeting `409 owned_elsewhere`.
+
 ## Records
 
 `PUT` bodies are the exact export row: every key present, no other key. The path id must equal the body id (`422 invalid`, `field`). Success is `200 {"result":"stored"|"unchanged"|"withdrawn"}`. The same body again is `unchanged`; a changed body from the owning device replaces the stored row.
@@ -63,7 +66,7 @@ A `speakers.jsonl` row.
   - Changing `variety` or `consented_on` gets `422 immutable`.
   - Scopes may change.
 - **`"withdrawn": true`:** must have `"scopes": []` and `"consent_audio": null`. One transaction deletes the speaker's recordings and spoken consent, and every validation of those recordings or by this speaker. It queues the audio deletions and writes the tombstone, then answers `withdrawn`.
-  - Sending it again, or for an unknown id, also answers `withdrawn`; an unknown id gets a tombstone owned by this device.
+  - Sending it again, or for an unknown id, also answers `withdrawn`; an unknown id gets a tombstone owned by this device. An id a privacy officer withdrew without the server holding it also answers `withdrawn`, and its tombstone stays without a device.
   - An id owned by another device gets `409 owned_elsewhere`.
 
 ### `PUT /v1/recordings/{id}`
