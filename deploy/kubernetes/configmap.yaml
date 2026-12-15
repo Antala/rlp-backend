@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rlp-backend
+data:
+  # The URL phones reach the server at: the Ingress's host.
+  RLP_PUBLIC_URL: https://rlp.example.org
+  # Where admins' browsers reach the dashboard; with kubectl port-forward, this.
+  RLP_ADMIN_URL: http://localhost:8081
+  RLP_BLOB: s3
+  RLP_S3_ENDPOINT: https://s3.fr-par.scw.cloud
+  RLP_S3_REGION: fr-par
+  RLP_S3_BUCKET: rlp-example

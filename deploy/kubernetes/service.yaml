@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: rlp-backend
+spec:
+  # The device API only; reach the dashboard with kubectl port-forward.
+  ports:
+    - name: api
+      port: 8080
+      targetPort: api

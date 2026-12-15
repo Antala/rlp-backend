@@ -1,0 +1,16 @@
+{{define "content"}}
+<form method="post" action="/admin/breaches">
+<p><label for="noticed_on">Day noticed</label> <input id="noticed_on" name="noticed_on" type="date" required></p>
+<p><label for="summary">What happened and what was done</label><br><textarea id="summary" name="summary" maxlength="2000" rows="5" cols="60" required></textarea></p>
+<p class="hint">Do not name speakers or write anything they said. Entries cannot be changed or deleted.</p>
+<p><button type="submit">Record</button></p>
+</form>
+<table>
+<thead><tr><th scope="col">Noticed</th><th scope="col">Recorded</th><th scope="col">By</th><th scope="col">Summary</th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.NoticedOn}}</th><td>{{.RecordedOn}}</td><td>{{.Admin}}</td><td>{{.Summary}}</td></tr>
+{{else}}<tr><td colspan="4">No breaches recorded</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}

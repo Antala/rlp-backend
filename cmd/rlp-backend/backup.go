@@ -1,0 +1,118 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/Antala/rlp-backend/internal/backup"
+	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/reconcile"
+	"github.com/Antala/rlp-backend/internal/store"
+)
+
+func takeBackup(ctx context.Context, arguments []string, getenv func(string) string) error {
+	if err := parseFlags(flag.NewFlagSet("backup", flag.ContinueOnError), arguments); err != nil {
+		return err
+	}
+	directory, err := dataDirectory(getenv)
+	if err != nil {
+		return err
+	}
+	rows, blobs, err := openData(ctx, getenv)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	return backUp(ctx, rows, blobs, directory, time.Now())
+}
+
+func backUp(ctx context.Context, rows *store.Store, blobs blob.Store, directory string, now time.Time) error {
+	if err := backup.Take(ctx, rows, blobs, directory, now); err != nil {
+		return err
+	}
+	return backup.Prune(ctx, blobs, now)
+}
+
+// backUpDaily takes a backup at once and then every 24 hours until ctx ends.
+func backUpDaily(ctx context.Context, rows *store.Store, blobs blob.Store, directory string, logger *slog.Logger) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := backUp(ctx, rows, blobs, directory, time.Now()); err != nil && ctx.Err() == nil {
+			logger.Error("backup failed")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// restore replaces the database with a day's backup, then replays the withdrawals made since, before anything can serve it.
+func restore(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
+	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	if err := flags.Parse(arguments); err != nil {
+		return fmt.Errorf("%w: %v", errUsage, err)
+	}
+	directory, err := dataDirectory(getenv)
+	if err != nil {
+		return err
+	}
+	blobs, err := openBlobs(getenv, directory)
+	if err != nil {
+		return err
+	}
+	if flags.NArg() != 1 {
+		return listBackups(ctx, blobs)
+	}
+	day := flags.Arg(0)
+
+	err = backup.Restore(ctx, blobs, day, databasePath(directory))
+	if errors.Is(err, backup.ErrNoBackup) {
+		return fmt.Errorf("no backup for %q", day)
+	}
+	if err != nil {
+		return err
+	}
+	rows, err := store.Open(ctx, databasePath(directory))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	today := time.Now().UTC()
+	replayed, err := reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
+	if err != nil {
+		return err
+	}
+	if err := rows.AppendAudit(ctx, 0, "database-restore", day, today); err != nil {
+		return err
+	}
+	// A running server's hourly reconcile finishes any deletion that fails here.
+	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "restored %s, then replayed %d withdrawal(s) made since\n", day, replayed)
+	return err
+}
+
+// listBackups is a usage error naming the days that can be restored.
+func listBackups(ctx context.Context, blobs blob.Store) error {
+	days, err := backup.Days(ctx, blobs)
+	if err != nil {
+		return err
+	}
+	if len(days) == 0 {
+		return fmt.Errorf("%w: give the day to restore; there are no backups", errUsage)
+	}
+	return fmt.Errorf("%w: give the day to restore, one of: %s", errUsage, strings.Join(days, " "))
+}

@@ -1,0 +1,102 @@
+# rlp-backend
+
+Upload server for the Refugee Language Project. Phones running [rlp-app](https://github.com/Antala/rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](https://github.com/Antala/rlp-asr). Templates for consent, stewardship and the decisions a community makes first are in [rlp-docs](https://github.com/Antala/rlp-docs).
+
+To run it for a community, follow [`docs/deploy.md`](docs/deploy.md): Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway.
+
+## Run
+
+```sh
+export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
+go run ./cmd/rlp-backend serve                  # the device API on localhost:8080, the dashboard on localhost:8081
+go run ./cmd/rlp-backend admin invite --name "Operator" --role operator   # print a one-time URL to become an admin
+go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 hour, for one phone
+go run ./cmd/rlp-backend enrol --device 3        # print a join text that rejoins device 3, keeping its uploads
+go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a speaker, as the privacy officer asks
+go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
+go run ./cmd/rlp-backend backup                  # store today's copy of the database; serve does this daily
+go run ./cmd/rlp-backend restore 2026-12-14      # with serve stopped: restore a day's backup, then replay later withdrawals
+```
+
+A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
+
+| Variable | Meaning |
+|---|---|
+| `RLP_DATA` | Directory holding `rlp.sqlite`, and `blobs/` when `RLP_BLOB` is `fs`. Required. |
+| `RLP_BLOB` | Where audio, withdrawal markers and backups go: `fs` (the default) under `RLP_DATA`, or `s3`. |
+| `RLP_S3_ENDPOINT`, `RLP_S3_REGION`, `RLP_S3_BUCKET`, `RLP_S3_ACCESS_KEY`, `RLP_S3_SECRET_KEY` | With `RLP_BLOB=s3`: the service's origin, such as `https://s3.fr-par.scw.cloud` (`http://` for a local MinIO only), its region (asked of the service when empty), and a bucket that exists, with versioning off. |
+| `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. Required by `serve` and `enrol`. |
+| `RLP_LISTEN` | Address the device API listens on; `localhost:8080` by default. |
+| `RLP_ADMIN_LISTEN` | Address the dashboard listens on; `localhost:8081` by default, so it is reachable from this machine only. Set it to `RLP_LISTEN`'s value to serve both on one address, the dashboard under `/admin/`. |
+| `RLP_ADMIN_URL` | The dashboard's origin as admins' browsers reach it, such as `https://admin.rlp.example`; `http://` and `RLP_ADMIN_LISTEN` by default. Passkeys are bound to its host name, which cannot be an IP address. |
+
+Label a device with something like "Phone 3", never a person's name.
+
+## Dashboard
+
+The dashboard shows what the server holds in aggregate, and lets each role do its own job. It never shows recording text, audio or a list of speakers; the only speaker numbers on it are those of withdrawals.
+
+| Page | operator | data-steward | privacy-officer | guardian |
+|---|---|---|---|---|
+| Overview: recordings and hours by text status, variety and scope; speakers; checks (guardians: rounded totals only) | yes | yes | yes | yes |
+| Devices: join code (QR), rejoin code, rename, revoke; uploads and last-seen day | yes | | | |
+| Withdrawals: each with its progress (server copies, snapshots destroyed, backups aged out) | | yes | yes | |
+| Withdraw a speaker by number | | | yes | |
+| Snapshots: the register; mark one destroyed | | yes | | |
+| Breach log | | | yes | |
+| Audit log | | yes | yes | |
+
+- **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
+- **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, within 24 hours; whoever opens it creates a passkey and is signed in. An admin may hold several roles, comma-separated.
+- **Sign-in** is by passkey only. A session is a random cookie, stored hashed, `Secure`, `HttpOnly` and `SameSite=Strict`, and ends after 8 hours without use or on signing out.
+- **Keeping it private:** by default the dashboard listens on `localhost:8081` only. Reach it from elsewhere through an SSH tunnel (`ssh -L 8081:localhost:8081 server`), or put it behind TLS on its own host name and set `RLP_ADMIN_LISTEN` and `RLP_ADMIN_URL`.
+- **Requests from other sites** that change anything are refused (`net/http.CrossOriginProtection`). Every response carries a strict Content-Security-Policy, HSTS, `nosniff` and `Referrer-Policy: no-referrer`. The only script is the passkey ceremony, one static file.
+- **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number) for each change, sign-in and sign-out, and for `admin invite`, `enrol` and `withdraw` on the command line. It cannot be changed or deleted, and records no address or time of day.
+- **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
+- **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
+
+Each admin should register a passkey on two devices, by accepting two invitations. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-backend#2).
+
+### Walk the dashboard locally
+
+```sh
+export RLP_DATA=$(mktemp -d) RLP_PUBLIC_URL=http://localhost:8080
+go run ./cmd/rlp-backend serve &
+go run ./cmd/rlp-backend admin invite --name "Operator" --role operator,data-steward,privacy-officer,guardian
+```
+
+Open the printed URL in a browser on the same machine and create a passkey. The session cookie is `Secure`; Chrome and Firefox keep such a cookie on `http://localhost`, and whether Safari does has not been tested here. If sign-in does not stick, serve the dashboard over TLS: run `caddy reverse-proxy --from localhost:8443 --to localhost:8081`, restart `serve` with `RLP_ADMIN_URL=https://localhost:8443`, and invite again.
+
+## Backups
+
+`serve` copies the database with `VACUUM INTO` when it starts and every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old; a Scaleway bucket made by `deploy/tofu` also expires them after 30 days. `restore DAY` replaces the database with that day's copy and then replays every `withdrawals/<speaker>` marker that has no tombstone, so a speaker who withdrew after the backup stays withdrawn. `serve` replays the markers too before it answers a request. [`docs/deploy.md`](docs/deploy.md) covers restoring and what a restore loses.
+
+## Device API
+
+[`docs/api.md`](docs/api.md) is the contract between the server and the app. Upload bodies are the export's own rows; audio is a plain `PUT`, retried whole.
+
+## Data safety
+
+Recordings come from refugees whose families may still be in a conflict zone.
+
+- The server holds what an export holds for every speaker who has not withdrawn and agreed to `training` or `share`: the speaker, their recordings, checks, recording audio and spoken consent. A speaker who agreed to the phrasebook alone stays on the phone. Whoever runs it takes the data keeper's place.
+- Each speaker and recording belongs to the device that first uploaded it, by a server-issued enrolment id, never a hardware id. Only that device can change or withdraw them. The enrolment id never appears in a snapshot.
+- A withdrawal, from the phone or the privacy officer, deletes the speaker's audio, spoken consent, recordings and every check touching them, in one transaction. A tombstone keeps the speaker id, variety, consent day and withdrawal day, so the speaker is never re-created, and an empty `withdrawals/<speaker>` object is written to the blob store so a restore from backup can replay the withdrawal.
+- Audio that no row accounts for is deleted.
+- The server never stores IP addresses or user agents, and never logs a request path. Records, the audit log included, carry days only.
+- Tests use generated sine waves and made-up text, never real speech.
+
+## Licences
+
+- **Code:** [AGPL-3.0](LICENSE).
+- **Dependencies:** MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC or MPL-2.0 only; `make test` checks.
+
+## Development
+
+Requires Go 1.27 or later; `go.mod` pins the toolchain to Go 1.27.5, which Go downloads on first use, as does `make test` with `govulncheck` and `go-licenses`.
+
+```sh
+make test                                # go vet, go test -race, govulncheck, licence check
+make test-asr RLP_ASR=../rlp-asr          # a snapshot from a running server passes rlp-asr import-export (needs uv)
+make test-s3                             # the S3 blob store against MinIO from compose.yaml's dev profile (needs Docker)
+```

@@ -1,0 +1,20 @@
+# Apply with: kubectl apply -k deploy/kubernetes
+# Create the Secret first from secret.example.yaml; it is not listed here, so applying never empties it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rlp
+labels:
+  - pairs:
+      app.kubernetes.io/name: rlp-backend
+    includeSelectors: true
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - persistentvolumeclaim.yaml
+  - statefulset.yaml
+  - service.yaml
+  - ingress.yaml
+images:
+  - name: ghcr.io/antala/rlp-backend
+    # TODO: pin the first release by digest (digest: sha256:...) once it is published.
+    newTag: latest

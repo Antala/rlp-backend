@@ -1,0 +1,22 @@
+{
+	# Without a log directive Caddy writes no access log. These loggers name the client's address
+	# or the request path when something fails, so they are dropped too.
+	log default {
+		output stderr
+		exclude http.log.error http.handlers.reverse_proxy http.stdlib
+	}
+}
+
+{$RLP_DOMAIN} {
+	reverse_proxy backend:8080
+}
+
+# To reach the dashboard on its own host name from listed addresses only, remove the # from
+# the lines below, put your office's addresses after remote_ip, and set RLP_ADMIN_DOMAIN and
+# RLP_ADMIN_URL in .env. See docs/deploy.md, "Reach the dashboard".
+#
+# {$RLP_ADMIN_DOMAIN} {
+# 	@outside not remote_ip 203.0.113.0/24
+# 	respond @outside 404
+# 	reverse_proxy backend:8081
+# }

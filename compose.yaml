@@ -1,0 +1,78 @@
+# The backend behind Caddy, which gets a TLS certificate from Let's Encrypt for RLP_DOMAIN.
+# Settings come from .env; see .env.example and docs/deploy.md.
+# `docker compose --profile dev up` also starts MinIO, for development only.
+
+name: rlp
+
+services:
+  backend:
+    image: ${RLP_IMAGE:-ghcr.io/antala/rlp-backend:latest}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      RLP_PUBLIC_URL: https://${RLP_DOMAIN:?set RLP_DOMAIN in .env}
+      RLP_ADMIN_URL: ${RLP_ADMIN_URL:-http://localhost:8081}
+      RLP_BLOB: ${RLP_BLOB:-fs}
+      RLP_S3_ENDPOINT: ${RLP_S3_ENDPOINT:-}
+      RLP_S3_REGION: ${RLP_S3_REGION:-}
+      RLP_S3_BUCKET: ${RLP_S3_BUCKET:-}
+      RLP_S3_ACCESS_KEY: ${RLP_S3_ACCESS_KEY:-}
+      RLP_S3_SECRET_KEY: ${RLP_S3_SECRET_KEY:-}
+    volumes:
+      - data:/data
+    ports:
+      # The dashboard, on this machine only; reach it through an SSH tunnel.
+      - 127.0.0.1:8081:8081
+    # Docker timestamps each line it keeps, so keep few lines.
+    logging:
+      driver: local
+      options:
+        max-size: 1m
+        max-file: "2"
+
+  caddy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      RLP_DOMAIN: ${RLP_DOMAIN:?set RLP_DOMAIN in .env}
+      RLP_ADMIN_DOMAIN: ${RLP_ADMIN_DOMAIN:-}
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # Development only: an S3 service on this machine, with a bucket named rlp-dev.
+  minio:
+    profiles: [dev]
+    image: cgr.dev/chainguard/minio:latest@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER: rlp-dev
+      MINIO_ROOT_PASSWORD: rlp-dev-only
+    ports:
+      - 127.0.0.1:9000:9000
+    volumes:
+      - minio:/data
+
+  minio-bucket:
+    profiles: [dev]
+    image: cgr.dev/chainguard/minio-client:latest@sha256:fac24f2b3ba950ce47bf3a8987c30458463eaccfe3b87e6878f9e54e92f9099e
+    depends_on: [minio]
+    environment:
+      MC_HOST_dev: http://rlp-dev:rlp-dev-only@minio:9000
+    # Fails until MinIO is ready, and is restarted until it succeeds.
+    command: [mb, --ignore-existing, dev/rlp-dev]
+    restart: on-failure
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:
+  minio:

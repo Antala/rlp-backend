@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Antala/rlp-backend/internal/recordtest"
+	"github.com/Antala/rlp-backend/internal/store"
+)
+
+func backupPath(env environment, day string) string {
+	return filepath.Join(env["RLP_DATA"], "blobs", "backups", day+".sqlite")
+}
+
+func today() string {
+	return time.Now().UTC().Format(time.DateOnly)
+}
+
+// givenHeldSpeaker stores a made-up speaker from a new device, closing the database again, and returns the speaker's id.
+func givenHeldSpeaker(t *testing.T, env environment) string {
+	t.Helper()
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	device, err := rows.CreateDevice(context.Background(), "Phone 1", []byte(recordtest.SpeakerID()), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	speaker := recordtest.Speaker()
+	if _, err := rows.PutSpeaker(context.Background(), device, speaker, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return speaker.Speaker
+}
+
+func withdrawnSpeakers(t *testing.T, env environment) []string {
+	t.Helper()
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	withdrawn, err := rows.WithdrawnSpeakers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return withdrawn
+}
+
+func TestBackupStoresTodaysCopy(t *testing.T) {
+	env := newEnvironment(t)
+
+	status, _, errorOutput := runCommand(t, env, "backup")
+
+	if status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	if _, err := os.Stat(backupPath(env, today())); err != nil {
+		t.Errorf("no backup for today: %v", err)
+	}
+}
+
+func TestBackupDeletesBackupsThirtyDaysOld(t *testing.T) {
+	env := newEnvironment(t)
+	old := backupPath(env, time.Now().UTC().AddDate(0, 0, -30).Format(time.DateOnly))
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("a 30-day-old backup is kept: %v", err)
+	}
+}
+
+func TestRestoreReplaysWithdrawalsMadeSinceTheBackup(t *testing.T) {
+	env := newEnvironment(t)
+	speaker := givenHeldSpeaker(t, env)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	if status, _, errorOutput := runCommand(t, env, "withdraw", speaker); status != 0 {
+		t.Fatalf("withdraw: status %d: %s", status, errorOutput)
+	}
+
+	status, output, errorOutput := runCommand(t, env, "restore", today())
+
+	if status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+	if !strings.Contains(output, "replayed 1 withdrawal") {
+		t.Errorf("output = %q, want 1 withdrawal replayed", output)
+	}
+	if withdrawn := withdrawnSpeakers(t, env); !slices.Equal(withdrawn, []string{speaker}) {
+		t.Errorf("withdrawn = %v, want %s", withdrawn, speaker)
+	}
+}
+
+func TestRestoreWithoutADayListsTheBackups(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+
+	status, _, errorOutput := runCommand(t, env, "restore")
+
+	if status != 2 || !strings.Contains(errorOutput, today()) {
+		t.Errorf("status %d, output %q; want 2 listing today", status, errorOutput)
+	}
+}
+
+func TestRestoreOfADayWithNoBackupFails(t *testing.T) {
+	status, _, errorOutput := runCommand(t, newEnvironment(t), "restore", "2026-01-01")
+
+	if status != 1 || !strings.Contains(errorOutput, "no backup") {
+		t.Errorf("status %d, output %q; want 1 saying there is no backup", status, errorOutput)
+	}
+}
+
+func TestServeReplaysWithdrawalsBeforeServing(t *testing.T) {
+	env := newEnvironment(t)
+	speaker := givenHeldSpeaker(t, env)
+	marker := filepath.Join(env["RLP_DATA"], "blobs", "withdrawals", speaker)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startServe(t, env)
+
+	if withdrawn := withdrawnSpeakers(t, env); !slices.Equal(withdrawn, []string{speaker}) {
+		t.Errorf("withdrawn = %v, want %s", withdrawn, speaker)
+	}
+}
+
+func TestServeTakesABackupOnStarting(t *testing.T) {
+	env := newEnvironment(t)
+
+	startServe(t, env)
+
+	for range 100 {
+		if _, err := os.Stat(backupPath(env, today())); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("no backup for today")
+}

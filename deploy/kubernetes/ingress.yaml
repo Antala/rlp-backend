@@ -1,0 +1,27 @@
+# An example for ingress-nginx with cert-manager; change the host, class and issuer to the cluster's.
+# The ingress controller's access log records client addresses and paths, which carry speaker
+# numbers: turn it off for this host, as the annotation below does for ingress-nginx.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rlp-backend
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: 2m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [rlp.example.org]
+      secretName: rlp-backend-tls
+  rules:
+    - host: rlp.example.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rlp-backend
+                port:
+                  name: api

@@ -1,0 +1,171 @@
+// Package admin serves the dashboard: passkey sign-in, and aggregate pages for each role.
+package admin
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+//go:embed static
+var staticFiles embed.FS
+
+type Config struct {
+	Rows   *store.Store
+	Logger *slog.Logger
+	Now    func() time.Time
+	// URL is where admins reach the dashboard, such as https://admin.rlp.example. Passkeys are bound to its host.
+	URL *url.URL
+	// PublicURL is where phones reach the device API, as a join text names it.
+	PublicURL string
+	// FinishWithdrawals deletes the audio of withdrawn speakers from the blob store.
+	FinishWithdrawals func(context.Context)
+}
+
+type Server struct {
+	rows              *store.Store
+	now               func() time.Time
+	publicURL         string
+	finishWithdrawals func(context.Context)
+	webAuthn          *webauthn.WebAuthn
+	ceremonies        *ceremonies
+	templates         map[string]*template.Template
+	handler           http.Handler
+}
+
+// New fails when the dashboard URL cannot carry passkeys, such as an IP address.
+func New(config Config) (*Server, error) {
+	webAuthn, err := webauthn.New(&webauthn.Config{
+		RPID:          config.URL.Hostname(),
+		RPDisplayName: "Refugee Language Project",
+		RPOrigins:     []string{config.URL.Scheme + "://" + config.URL.Host},
+	})
+	if err != nil {
+		return nil, err
+	}
+	templates, err := parseTemplates()
+	if err != nil {
+		return nil, err
+	}
+	server := &Server{
+		rows:              config.Rows,
+		now:               config.Now,
+		publicURL:         config.PublicURL,
+		finishWithdrawals: config.FinishWithdrawals,
+		webAuthn:          webAuthn,
+		ceremonies:        newCeremonies(),
+		templates:         templates,
+	}
+	routes := server.routes()
+	server.handler = httplog.Handler(config.Logger, config.Now, withSecurityHeaders(http.NewCrossOriginProtection().Handler(routes)))
+	return server, nil
+}
+
+func (server *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	server.handler.ServeHTTP(response, request)
+}
+
+func (server *Server) routes() *http.ServeMux {
+	routes := http.NewServeMux()
+	static, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic(err)
+	}
+	routes.Handle("GET /admin/static/", http.StripPrefix("/admin/static/", http.FileServerFS(static)))
+
+	routes.HandleFunc("GET /admin/sign-in", server.signInPage)
+	routes.HandleFunc("POST /admin/sign-in/begin", server.beginSignIn)
+	routes.HandleFunc("POST /admin/sign-in/finish", server.finishSignIn)
+	routes.HandleFunc("POST /admin/sign-out", server.page(everyRole, server.signOut))
+	routes.HandleFunc("GET /admin/invite/{token}", server.invitePage)
+	routes.HandleFunc("POST /admin/invite/{token}/begin", server.beginRegistration)
+	routes.HandleFunc("POST /admin/invite/{token}/finish", server.finishRegistration)
+
+	routes.HandleFunc("GET /admin/{$}", server.page(everyRole, server.overview))
+	routes.HandleFunc("GET /admin/devices", server.page(operators, server.devices))
+	routes.HandleFunc("POST /admin/devices", server.page(operators, server.enrolDevice))
+	routes.HandleFunc("POST /admin/devices/{id}/label", server.page(operators, server.relabelDevice))
+	routes.HandleFunc("POST /admin/devices/{id}/revoke", server.page(operators, server.revokeDevice))
+	routes.HandleFunc("POST /admin/devices/{id}/reenrol", server.page(operators, server.reenrolDevice))
+	routes.HandleFunc("GET /admin/withdrawals", server.page(withdrawalReaders, server.withdrawals))
+	routes.HandleFunc("POST /admin/withdrawals", server.page(privacyOfficers, server.withdrawSpeaker))
+	routes.HandleFunc("GET /admin/snapshots", server.page(dataStewards, server.snapshots))
+	routes.HandleFunc("POST /admin/snapshots/{id}/destroyed", server.page(dataStewards, server.markSnapshotDestroyed))
+	routes.HandleFunc("GET /admin/breaches", server.page(privacyOfficers, server.breaches))
+	routes.HandleFunc("POST /admin/breaches", server.page(privacyOfficers, server.recordBreach))
+	routes.HandleFunc("GET /admin/audit", server.page(auditReaders, server.auditLog))
+
+	routes.HandleFunc("/admin/", func(response http.ResponseWriter, request *http.Request) {
+		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such page.")
+	})
+	return routes
+}
+
+// The roles each page admits, from the page table in the plan for issue 23.
+var (
+	everyRole         = roles
+	operators         = []Role{RoleOperator}
+	dataStewards      = []Role{RoleDataSteward}
+	privacyOfficers   = []Role{RolePrivacyOfficer}
+	withdrawalReaders = []Role{RoleDataSteward, RolePrivacyOfficer}
+	auditReaders      = []Role{RoleDataSteward, RolePrivacyOfficer}
+)
+
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		headers := response.Header()
+		headers.Set("Content-Security-Policy", contentSecurityPolicy)
+		headers.Set("Strict-Transport-Security", "max-age=63072000")
+		headers.Set("X-Content-Type-Options", "nosniff")
+		headers.Set("Referrer-Policy", "no-referrer")
+		headers.Set("Cache-Control", "no-store")
+		next.ServeHTTP(response, request)
+	})
+}
+
+type adminHandler func(http.ResponseWriter, *http.Request, store.Admin)
+
+// page admits a request from a signed-in admin holding one of allowed, sending anyone else to sign in.
+func (server *Server) page(allowed []Role, handler adminHandler) http.HandlerFunc {
+	return func(response http.ResponseWriter, request *http.Request) {
+		admin, err := server.signedIn(request)
+		if errors.Is(err, store.ErrUnauthorised) {
+			http.Redirect(response, request, "/admin/sign-in", http.StatusSeeOther)
+			return
+		}
+		if err != nil {
+			server.renderFailure(response)
+			return
+		}
+		if !holdsAny(admin.Roles, allowed) {
+			server.renderMessage(response, http.StatusForbidden, "Not allowed", "Your role does not include this page.")
+			return
+		}
+		handler(response, request, admin)
+	}
+}
+
+func (server *Server) today() time.Time {
+	return server.now().UTC()
+}
+
+// audit records an admin's action. A failure to record it fails the request, so no action goes unrecorded silently.
+func (server *Server) audit(ctx context.Context, admin store.AdminID, action, target string) error {
+	return server.rows.AppendAudit(ctx, admin, action, target, server.today())
+}

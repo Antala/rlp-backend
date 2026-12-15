@@ -1,0 +1,33 @@
+{{define "content"}}
+{{with .Content}}
+<table>
+<caption>Totals</caption>
+<tbody>
+{{range .Totals}}<tr><th scope="row">{{.Key}}</th><td>{{.Count}}</td></tr>
+{{end}}</tbody>
+</table>
+{{with .Breakdown}}
+{{range .Tallies}}
+<table>
+<caption>{{.Caption}}</caption>
+<thead><tr><th scope="col"></th><th scope="col">Recordings</th><th scope="col">Hours</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><th scope="row">{{.Key}}</th><td>{{.Count}}</td><td>{{.Hours}}</td></tr>
+{{else}}<tr><td colspan="3">None yet</td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+<table>
+<caption>Checks</caption>
+<thead><tr><th scope="col">Verdict</th><th scope="col">Checks</th></tr></thead>
+<tbody>
+{{range .Checks}}<tr><th scope="row">{{.Key}}</th><td>{{.Count}}</td></tr>
+{{else}}<tr><td colspan="2">None yet</td></tr>
+{{end}}
+<tr><th scope="row">with a correction</th><td>{{.Corrected}}</td></tr>
+</tbody>
+</table>
+{{end}}
+{{end}}
+{{end}}

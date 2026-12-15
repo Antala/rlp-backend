@@ -1,0 +1,12 @@
+/rlp-backend
+*.sqlite
+*.sqlite-*
+*.wav
+*.zip
+/data/
+.env
+deploy/kubernetes/secret.yaml
+deploy/tofu/.terraform/
+deploy/tofu/*.tfstate
+deploy/tofu/*.tfstate.*
+deploy/tofu/*.tfvars

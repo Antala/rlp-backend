@@ -1,0 +1,184 @@
+package store
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/Antala/rlp-backend/internal/record"
+	"github.com/Antala/rlp-backend/internal/recordtest"
+)
+
+func TestOverviewCountsRecordingsAndSecondsByTextStatusVarietyAndScope(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	trainer := recordtest.Speaker()
+	trainer.Scopes = []string{"phrasebook", "training"}
+	givenSpeaker(t, store, device, trainer)
+	other := recordtest.Speaker()
+	other.Variety = "eky"
+	other.Scopes = []string{"phrasebook", "share"}
+	givenSpeaker(t, store, device, other)
+	withdrawn, _ := seed(t, store, device)
+	givenSpeaker(t, store, device, recordtest.Withdrawal(withdrawn))
+
+	var checked record.Recording
+	for index, status := range []string{"transcribed", "transcribed", "validated"} {
+		recording := recordtest.Recording(trainer.Speaker)
+		recording.TextStatus = status
+		recording.DurationSeconds = 2
+		givenRecording(t, store, device, recording)
+		if index == 0 {
+			checked = recording
+		}
+	}
+	otherRecording := recordtest.Recording(other.Speaker)
+	otherRecording.TextStatus = "prompt"
+	otherRecording.DurationSeconds = 4
+	givenRecording(t, store, device, otherRecording)
+	if err := store.MarkRecordingAudio(context.Background(), device, otherRecording.ID, "digest"); err != nil {
+		t.Fatal(err)
+	}
+	checker, _ := seed(t, store, device)
+	correction := recordtest.Validation(checked.ID, checker.Speaker)
+	corrected := "A made-up correction"
+	correction.Verdict = "bad"
+	correction.CorrectedText = &corrected
+	givenValidation(t, store, device, correction)
+
+	overview, err := store.Overview(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The checker's own recording lasts 2.5 s and is transcribed, with every scope.
+	if overview.Speakers != 3 || overview.Withdrawn != 1 || overview.Recordings != 5 || overview.AudioStored != 1 || overview.Seconds != 12.5 {
+		t.Errorf("totals = %+v", overview)
+	}
+	expectTallies(t, "text status", overview.ByTextStatus, []Tally{{"prompt", 1, 4}, {"transcribed", 3, 6.5}, {"validated", 1, 2}})
+	expectTallies(t, "variety", overview.ByVariety, []Tally{{"eky", 1, 4}, {"kyu", 4, 8.5}})
+	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 5, 12.5}, {"share", 2, 6.5}, {"training", 4, 8.5}})
+	if !slices.Equal(overview.Checks, []Tally{{Key: "bad", Recordings: 1}}) || overview.Corrected != 1 {
+		t.Errorf("checks = %+v, corrected %d", overview.Checks, overview.Corrected)
+	}
+}
+
+func expectTallies(t *testing.T, name string, got, want []Tally) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("by %s = %+v, want %+v", name, got, want)
+	}
+}
+
+func TestDevicesListsEachWithWhatItOwns(t *testing.T) {
+	store := openStore(t)
+	first := createDevice(t, store, "Phone 1")
+	second := createDevice(t, store, "Phone 2")
+	seed(t, store, first)
+	seed(t, store, first)
+	if err := store.RevokeDevice(context.Background(), second, today); err != nil {
+		t.Fatal(err)
+	}
+
+	devices, err := store.Devices(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Device{
+		{ID: first, Label: "Phone 1", CreatedOn: "2026-12-15", Speakers: 2, Recordings: 2},
+		{ID: second, Label: "Phone 2", CreatedOn: "2026-12-15", RevokedOn: "2026-12-15"},
+	}
+	if !slices.Equal(devices, want) {
+		t.Errorf("devices = %+v, want %+v", devices, want)
+	}
+}
+
+func TestRelabelDevice(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+
+	if err := store.RelabelDevice(context.Background(), device, "Phone 9"); err != nil {
+		t.Fatal(err)
+	}
+
+	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE label = 'Phone 9'"); labelled != 1 {
+		t.Error("label not changed")
+	}
+	expectError(t, store.RelabelDevice(context.Background(), 42, "Phone 9"), ErrDeviceUnknown)
+}
+
+// Withdrawals are newest first.
+func TestWithdrawalsShowWhatIsLeftToDelete(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	speaker, _ := seed(t, store, device)
+	snapshotSpeakers := []string{speaker.Speaker}
+	for range 2 {
+		if err := store.RecordSnapshot(context.Background(), today, snapshotSpeakers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+		t.Fatal(err)
+	}
+	withdrawSpeaker(t, store, speaker.Speaker)
+	unseen := recordtest.SpeakerID()
+	withdrawSpeaker(t, store, unseen)
+
+	withdrawals, err := store.Withdrawals(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Withdrawal{
+		{Speaker: unseen, WithdrawnOn: "2026-12-15", BackupsAgeOutOn: "2027-01-14"},
+		{Speaker: speaker.Speaker, WithdrawnOn: "2026-12-15", BlobsPending: 2, Snapshots: 2, SnapshotsDestroyed: 1, BackupsAgeOutOn: "2027-01-14"},
+	}
+	if !slices.Equal(withdrawals, want) {
+		t.Errorf("withdrawals = %+v, want %+v", withdrawals, want)
+	}
+}
+
+func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
+	store := openStore(t)
+	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID(), recordtest.SpeakerID()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshots, err := store.Snapshots(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(snapshots, []Snapshot{{ID: 1, TakenOn: "2026-12-15", DestroyedOn: "2026-12-15", Speakers: 2}}) {
+		t.Errorf("snapshots = %+v", snapshots)
+	}
+	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, today), ErrSnapshotUnknown)
+}
+
+func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	for _, scopes := range [][]string{{"phrasebook", "training"}, {"phrasebook", "share"}} {
+		speaker := recordtest.Speaker()
+		speaker.Scopes = scopes
+		givenSpeaker(t, store, device, speaker)
+		recording := recordtest.Recording(speaker.Speaker)
+		recording.DurationSeconds = 2
+		givenRecording(t, store, device, recording)
+	}
+
+	overview, err := store.Overview(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 2, 4}, {"share", 1, 2}, {"training", 1, 2}})
+}

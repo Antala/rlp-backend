@@ -1,0 +1,19 @@
+{{define "content"}}
+{{if .Holds "privacy-officer"}}
+<form method="post" action="/admin/withdrawals" class="inline">
+<label for="speaker">Speaker number</label>
+<input id="speaker" name="speaker" required pattern="spk-[0-9a-f]{6}" placeholder="spk-3fa29c">
+<button type="submit">Withdraw</button>
+</form>
+<p class="hint">This deletes everything the server holds from the speaker at once, and cannot be undone. A phone that later uploads the number is told the speaker has withdrawn, and withdraws them too.</p>
+{{end}}
+<table>
+<thead><tr><th scope="col">Speaker</th><th scope="col">Withdrawn</th><th scope="col">Server copies</th><th scope="col">Snapshots holding them</th><th scope="col">Backups aged out</th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.Speaker}}</th><td>{{.WithdrawnOn}}</td><td>{{.Server}}</td><td>{{.Snapshots}}</td><td>{{.Backups}}</td></tr>
+{{else}}<tr><td colspan="5">No withdrawals</td></tr>
+{{end}}
+</tbody>
+</table>
+<p class="hint">A snapshot taken before a withdrawal still holds the speaker until the data steward destroys it and marks it on the Snapshots page. Backups are kept 30 days.</p>
+{{end}}

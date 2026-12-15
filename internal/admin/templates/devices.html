@@ -1,0 +1,22 @@
+{{define "content"}}
+<form method="post" action="/admin/devices" class="inline">
+<label for="label">Label</label>
+<input id="label" name="label" maxlength="64" required placeholder="Phone 3">
+<button type="submit">Make a join code</button>
+</form>
+<p class="hint">Label a phone with something like “Phone 3”, never a person’s name. The code works once, within an hour.</p>
+<table>
+<thead><tr><th scope="col">Label</th><th scope="col">Speakers</th><th scope="col">Recordings</th><th scope="col">Joined</th><th scope="col">Last seen</th><th scope="col">Revoked</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.Label}}</th><td>{{.Speakers}}</td><td>{{.Recordings}}</td><td>{{.CreatedOn}}</td><td>{{.LastSeenOn}}</td><td>{{.RevokedOn}}</td>
+<td>
+<form method="post" action="/admin/devices/{{.ID}}/label" class="inline"><input name="label" maxlength="64" required aria-label="New label" value="{{.Label}}"><button type="submit">Rename</button></form>
+<form method="post" action="/admin/devices/{{.ID}}/reenrol" class="inline"><button type="submit">Make a rejoin code</button></form>
+{{if not .RevokedOn}}<form method="post" action="/admin/devices/{{.ID}}/revoke" class="inline"><button type="submit">Revoke</button></form>{{end}}
+</td></tr>
+{{else}}<tr><td colspan="7">No devices yet</td></tr>
+{{end}}
+</tbody>
+</table>
+<p class="hint">A rejoin code gives a phone that left, lost its key or was revoked a new token, and keeps the speakers and recordings it uploaded.</p>
+{{end}}

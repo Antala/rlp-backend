@@ -1,0 +1,6 @@
+{{define "content"}}
+<p>This invitation is for <strong>{{.Content.Name}}</strong>, as {{join .Content.Roles ", "}}.</p>
+<p>Create a passkey on this device to accept it. The invitation works once and lasts 24 hours. Afterwards, sign in with the same passkey.</p>
+<button type="button" data-passkey="register" data-endpoint="{{.Content.Endpoint}}">Create a passkey</button>
+<p id="passkey-status" role="status"></p>
+{{end}}

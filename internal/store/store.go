@@ -1,0 +1,124 @@
+// Package store keeps the uploaded rows in SQLite: who owns each, and who has withdrawn.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var migrations = readMigrations()
+
+type DeviceID int64
+
+// Result is what an upload changed, as the device API reports it.
+type Result string
+
+const (
+	Stored    Result = "stored"
+	Unchanged Result = "unchanged"
+	Withdrawn Result = "withdrawn"
+)
+
+var (
+	ErrOwnedElsewhere   = errors.New("store: owned by another device")
+	ErrSpeakerUnknown   = errors.New("store: speaker unknown")
+	ErrRecordingUnknown = errors.New("store: recording unknown")
+	ErrSpeakerWithdrawn = errors.New("store: speaker withdrawn")
+	ErrUnauthorised     = errors.New("store: unknown, used or expired credential")
+	ErrRevoked          = errors.New("store: revoked device")
+	ErrDeviceUnknown    = errors.New("store: no such device")
+)
+
+type Store struct {
+	database *sql.DB
+}
+
+// querier is a database or a transaction.
+type querier interface {
+	ExecContext(ctx context.Context, query string, arguments ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, arguments ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, arguments ...any) *sql.Row
+}
+
+func readMigrations() []string {
+	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	if err != nil {
+		panic(err)
+	}
+	statements := make([]string, len(names))
+	for index, name := range names {
+		content, err := migrationFiles.ReadFile(name)
+		if err != nil {
+			panic(err)
+		}
+		statements[index] = string(content)
+	}
+	return statements
+}
+
+// Open opens or creates the database at path and brings its schema up to date.
+func Open(ctx context.Context, path string) (*Store, error) {
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	// One connection serialises every write, so no transaction meets SQLITE_BUSY.
+	database.SetMaxOpenConns(1)
+
+	if err := migrate(ctx, database); err != nil {
+		database.Close()
+		return nil, err
+	}
+	return &Store{database: database}, nil
+}
+
+func migrate(ctx context.Context, database *sql.DB) error {
+	_, err := inTransaction(ctx, database, func(transaction *sql.Tx) (struct{}, error) {
+		var version int
+		if err := transaction.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+			return struct{}{}, err
+		}
+		for _, statement := range migrations[version:] {
+			if _, err := transaction.ExecContext(ctx, statement); err != nil {
+				return struct{}{}, err
+			}
+		}
+		_, err := transaction.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations)))
+		return struct{}{}, err
+	})
+	return err
+}
+
+func (store *Store) Close() error {
+	return store.database.Close()
+}
+
+// inTransaction commits when work succeeds and rolls back otherwise.
+func inTransaction[T any](ctx context.Context, database *sql.DB, work func(*sql.Tx) (T, error)) (T, error) {
+	var zero T
+	transaction, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return zero, err
+	}
+	defer transaction.Rollback()
+
+	result, err := work(transaction)
+	if err != nil {
+		return zero, err
+	}
+	return result, transaction.Commit()
+}
+
+func day(date time.Time) string {
+	return date.Format(time.DateOnly)
+}
