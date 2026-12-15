@@ -22,23 +22,9 @@ func (server *Server) overview(response http.ResponseWriter, request *http.Reque
 		server.renderFailure(response)
 		return
 	}
-	tallies := []tallyTable{
-		{"Recordings by text status", overview.ByTextStatus},
-		{"Recordings by variety", overview.ByVariety},
-		{"Recordings by scope the speaker allows", overview.ByScope},
-	}
 	// Hide small counts from an admin who is only a guardian, as a count below 5 can point at a person.
 	hideSmall := !holdsAny(admin.Roles, []Role{RoleOperator, RoleDataSteward, RolePrivacyOfficer})
-	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: struct {
-		Overview  store.Overview
-		Tallies   []tallyTable
-		HideSmall bool
-	}{overview, tallies, hideSmall}})
-}
-
-type tallyTable struct {
-	Caption string
-	Rows    []store.Tally
+	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: describeOverview(overview, hideSmall)})
 }
 
 func (server *Server) devices(response http.ResponseWriter, request *http.Request, admin store.Admin) {
