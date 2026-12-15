@@ -255,3 +255,15 @@ func TestValidationPutRefusesAPathThatDiffersFromTheBody(t *testing.T) {
 
 	expectError(t, response, http.StatusUnprocessableEntity, "invalid", "validator")
 }
+
+func TestSpeakerPutOfAnIDAnOfficerWithdrewIsSpeakerWithdrawnOnEveryDevice(t *testing.T) {
+	f := newFixture(t)
+	speaker := recordtest.Speaker()
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, start); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		expectError(t, f.putSpeaker(t, f.device(t), speaker), http.StatusGone, "speaker_withdrawn", "")
+	}
+}

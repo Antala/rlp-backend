@@ -67,7 +67,7 @@ func withdraw(ctx context.Context, transaction *sql.Tx, device DeviceID, withdra
 	if err != nil {
 		return "", err
 	}
-	if found && owner != device {
+	if found && owner.Valid && owner.V != device {
 		return "", ErrOwnedElsewhere
 	}
 	if found {
@@ -75,12 +75,12 @@ func withdraw(ctx context.Context, transaction *sql.Tx, device DeviceID, withdra
 	}
 
 	tombstone := withdrawal
-	stored, owner, err := readSpeaker(ctx, transaction, withdrawal.Speaker)
+	stored, holder, err := readSpeaker(ctx, transaction, withdrawal.Speaker)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return "", err
-	case owner != device:
+	case holder != device:
 		return "", ErrOwnedElsewhere
 	default:
 		tombstone = stored
@@ -89,11 +89,39 @@ func withdraw(ctx context.Context, transaction *sql.Tx, device DeviceID, withdra
 	if err := deleteSpeaker(ctx, transaction, withdrawal.Speaker); err != nil {
 		return "", err
 	}
-	_, err = transaction.ExecContext(ctx,
+	return Withdrawn, insertTombstone(ctx, transaction, sql.Null[DeviceID]{V: device, Valid: true}, tombstone, today)
+}
+
+// WithdrawSpeaker withdraws a speaker on a privacy officer's word, deleting what the server holds as a phone's withdrawal would.
+// A speaker the server never held gets a tombstone with no device, so that every device is refused that id.
+func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, today time.Time) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		_, found, err := tombstoneOwner(ctx, transaction, speaker)
+		if err != nil || found {
+			return struct{}{}, err
+		}
+		stored, owner, err := readSpeaker(ctx, transaction, speaker)
+		if errors.Is(err, sql.ErrNoRows) {
+			_, err := transaction.ExecContext(ctx, "INSERT INTO tombstones (speaker, withdrawn_on) VALUES (?, ?)", speaker, day(today))
+			return struct{}{}, err
+		}
+		if err != nil {
+			return struct{}{}, err
+		}
+		if err := deleteSpeaker(ctx, transaction, speaker); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, insertTombstone(ctx, transaction, sql.Null[DeviceID]{V: owner, Valid: true}, stored, today)
+	})
+	return err
+}
+
+func insertTombstone(ctx context.Context, transaction *sql.Tx, owner sql.Null[DeviceID], speaker record.Speaker, today time.Time) error {
+	_, err := transaction.ExecContext(ctx,
 		"INSERT INTO tombstones (speaker, device_id, variety, consented_on, withdrawn_on) VALUES (?, ?, ?, ?, ?)",
-		tombstone.Speaker, device, tombstone.Variety, tombstone.ConsentedOn, day(today),
+		speaker.Speaker, owner, speaker.Variety, speaker.ConsentedOn, day(today),
 	)
-	return Withdrawn, err
+	return err
 }
 
 // deleteSpeaker removes the speaker, their recordings and every validation of those recordings or by the speaker, and queues their audio for deletion.
@@ -114,6 +142,7 @@ func deleteSpeaker(ctx context.Context, transaction *sql.Tx, speaker string) err
 }
 
 // checkNotWithdrawn refuses a speaker id that has a tombstone, naming another device's tombstone as owned elsewhere.
+// A tombstone with no device refuses every device as withdrawn.
 func checkNotWithdrawn(ctx context.Context, database querier, device DeviceID, speaker string) error {
 	owner, found, err := tombstoneOwner(ctx, database, speaker)
 	if err != nil {
@@ -122,17 +151,17 @@ func checkNotWithdrawn(ctx context.Context, database querier, device DeviceID, s
 	if !found {
 		return nil
 	}
-	if owner != device {
+	if owner.Valid && owner.V != device {
 		return ErrOwnedElsewhere
 	}
 	return ErrSpeakerWithdrawn
 }
 
-func tombstoneOwner(ctx context.Context, database querier, speaker string) (DeviceID, bool, error) {
-	var owner DeviceID
+func tombstoneOwner(ctx context.Context, database querier, speaker string) (sql.Null[DeviceID], bool, error) {
+	var owner sql.Null[DeviceID]
 	err := database.QueryRowContext(ctx, "SELECT device_id FROM tombstones WHERE speaker = ?", speaker).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+		return owner, false, nil
 	}
 	return owner, err == nil, err
 }
@@ -142,7 +171,7 @@ func readSpeaker(ctx context.Context, database querier, id string) (record.Speak
 	var owner DeviceID
 	var row []byte
 	if err := database.QueryRowContext(ctx, "SELECT device_id, row FROM speakers WHERE speaker = ?", id).Scan(&owner, &row); err != nil {
-		return record.Speaker{}, 0, err
+		return record.Speaker{}, owner, err
 	}
 	var speaker record.Speaker
 	err := json.Unmarshal(row, &speaker)
