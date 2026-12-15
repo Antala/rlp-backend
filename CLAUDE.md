@@ -13,10 +13,11 @@ internal/blob        audio and spoken consent by key
 internal/credential  enrolment codes and device tokens
 internal/api         the device API
 internal/reconcile   make the blob store match the rows
+internal/snapshot    write the export zip for rlp-asr
 docs/api.md          the device API contract
 ```
 
-Verify with `make test` (vet, race tests, govulncheck, dependency licences).
+Verify with `make test` (vet, race tests, govulncheck, dependency licences), and with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes.
 
 - The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
 - A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.

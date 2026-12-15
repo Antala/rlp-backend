@@ -16,6 +16,7 @@ const usage = `usage: rlp-backend <command> [options]
 Commands:
   serve                 run the device API
   enrol --label LABEL   create a single-use enrolment and print its join text
+  snapshot --out FILE   write everything held as an export zip for rlp-asr
 
 Environment:
   RLP_DATA        directory holding rlp.sqlite and blobs/ (required)
@@ -54,6 +55,8 @@ func dispatch(ctx context.Context, arguments []string, getenv func(string) strin
 		return serve(ctx, arguments[1:], getenv, errorOutput)
 	case "enrol":
 		return enrol(ctx, arguments[1:], getenv, output)
+	case "snapshot":
+		return takeSnapshot(ctx, arguments[1:], getenv)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, arguments[0])
 	}

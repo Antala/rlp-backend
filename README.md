@@ -10,7 +10,10 @@ TODO: the commands `withdraw` and `backup`, S3 storage and the admin dashboard a
 export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
 go run ./cmd/rlp-backend serve                  # the device API on localhost:8080
 go run ./cmd/rlp-backend enrol --label "Phone 3" # print a join text, valid 1 hour, for one phone
+go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
 ```
+
+A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only, every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
 
 | Variable | Meaning |
 |---|---|
@@ -45,5 +48,6 @@ Recordings come from refugees whose families may still be in a conflict zone.
 Requires Go 1.27 or later; `go.mod` pins the toolchain to Go 1.27.5, which Go downloads on first use, as does `make test` with `govulncheck` and `go-licenses`.
 
 ```sh
-make test   # go vet, go test -race, govulncheck, licence check
+make test                                # go vet, go test -race, govulncheck, licence check
+make test-asr RLP_ASR=../rlp-asr          # a snapshot from a running server passes rlp-asr import-export (needs uv)
 ```
