@@ -22,9 +22,7 @@ func (server *Server) overview(response http.ResponseWriter, request *http.Reque
 		server.renderFailure(response)
 		return
 	}
-	// Hide small counts from an admin who is only a guardian, as a count below 5 can point at a person.
-	hideSmall := !holdsAny(admin.Roles, []Role{RoleOperator, RoleDataSteward, RolePrivacyOfficer})
-	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: describeOverview(overview, hideSmall)})
+	server.render(response, http.StatusOK, "overview", view{Title: "Overview", Admin: &admin, Content: describeOverview(overview, countWriterFor(admin.Roles))})
 }
 
 func (server *Server) devices(response http.ResponseWriter, request *http.Request, admin store.Admin) {

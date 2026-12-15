@@ -153,75 +153,87 @@ type varietyRecordings struct {
 	scopes     []string
 }
 
-func TestOverviewShowsAGuardianFewerThanFiveForCountsOfOneToFour(t *testing.T) {
+// guardianVarieties seeds speakers 3, recordings 23 (11.5 hours), kyu 8 (4 hours), eky 13 (6.5 hours), abc 2 (1 hour), and training and share 21 (10.5 hours) each.
+var guardianVarieties = []varietyRecordings{{"kyu", 8, nil}, {"eky", 13, nil}, {"abc", 2, []string{"phrasebook"}}}
+
+func TestOverviewShowsAGuardianEveryCountRoundedToFiveAndHoursToTheHour(t *testing.T) {
 	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 7, nil}, {"eky", 5, nil}, {"abc", 2, []string{"phrasebook"}}})
+	givenVarieties(t, f, guardianVarieties)
 
 	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
 
 	expectRow(t, body, "Speakers", "fewer than 5")
 	expectRow(t, body, "Withdrawn", "0")
-	expectRow(t, body, "Recordings", "14")
-	expectRow(t, body, "Hours", "7")
+	expectRow(t, body, "Recordings", "25")
+	expectRow(t, body, "Hours", "12")
+	expectRow(t, body, "transcribed", "25", "12")
+	expectRow(t, body, "kyu", "10", "4")
+	expectRow(t, body, "eky", "15", "7")
 	expectRow(t, body, "abc", "fewer than 5", "hidden")
+	expectRow(t, body, "phrasebook", "25", "12")
+	expectRow(t, body, "training", "20", "11")
+	expectRow(t, body, "share", "20", "11")
 	expectRow(t, body, "with a correction", "0")
 }
 
-func TestOverviewHidesTheNextSmallestCellSoNoHiddenCellCanBeWorkedOutBySubtraction(t *testing.T) {
+func TestOverviewShowsAGuardianNoExactSmallOrUnroundedCount(t *testing.T) {
 	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 7, nil}, {"eky", 5, nil}, {"abc", 2, nil}})
+	givenVarieties(t, f, guardianVarieties)
 
 	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
 
-	expectRow(t, body, "abc", "fewer than 5", "hidden")
-	expectRow(t, body, "eky", "hidden", "hidden")
-	expectRow(t, body, "kyu", "7", "3.5")
-	expectRow(t, body, "Recordings", "14")
+	rows := regexp.MustCompile(`<th scope="row">([^<]*)</th>((?:\s*<td>[^<]*</td>)*)`).FindAllStringSubmatch(body, -1)
+	if len(rows) == 0 {
+		t.Fatalf("no rows in:\n%s", body)
+	}
+	cell := regexp.MustCompile(`<td>([^<]*)</td>`)
+	for _, row := range rows {
+		cells := cell.FindAllStringSubmatch(row[2], -1)
+		for index, match := range cells {
+			value := match[1]
+			if row[1] == "Hours" || index == 1 {
+				expectWholeHoursOrHidden(t, row[1], value)
+				continue
+			}
+			expectRoundedCount(t, row[1], value)
+		}
+	}
 }
 
-func TestOverviewHidesTheFirstOfTiedNextSmallestCells(t *testing.T) {
-	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 6, nil}, {"eky", 6, nil}, {"abc", 1, nil}})
-
-	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
-
-	expectRow(t, body, "eky", "hidden", "hidden")
-	expectRow(t, body, "kyu", "6", "3")
+func expectRoundedCount(t *testing.T, key, value string) {
+	t.Helper()
+	if value == "fewer than 5" {
+		return
+	}
+	count, err := strconv.Atoi(value)
+	if err != nil || count%5 != 0 {
+		t.Errorf("row %s shows count %q, not a multiple of 5 or \"fewer than 5\"", key, value)
+	}
 }
 
-func TestOverviewHidesTheTotalWhenOnlyOneOtherCellIsLeft(t *testing.T) {
-	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 5, nil}, {"eky", 1, nil}})
-
-	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
-
-	expectRow(t, body, "eky", "fewer than 5", "hidden")
-	expectRow(t, body, "kyu", "hidden", "hidden")
-	expectRow(t, body, "Recordings", "hidden")
-	expectRow(t, body, "Hours", "hidden")
+func expectWholeHoursOrHidden(t *testing.T, key, value string) {
+	t.Helper()
+	if value == "hidden" {
+		return
+	}
+	if _, err := strconv.Atoi(value); err != nil {
+		t.Errorf("row %s shows hours %q, not whole hours or \"hidden\"", key, value)
+	}
 }
 
-func TestOverviewHidesOnlySmallCellsWhereASpeakerCountsUnderSeveral(t *testing.T) {
+func TestOverviewShowsExactCountsToAnAdminWhoIsNotOnlyAGuardian(t *testing.T) {
 	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 7, []string{"phrasebook", "training"}}, {"eky", 5, []string{"phrasebook", "training"}}, {"abc", 2, []string{"phrasebook", "share"}}})
-
-	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian)).Body.String()
-
-	expectRow(t, body, "share", "fewer than 5", "hidden")
-	expectRow(t, body, "training", "12", "6")
-	expectRow(t, body, "phrasebook", "14", "7")
-}
-
-func TestOverviewShowsExactCountsToAGuardianWhoHoldsAnotherRole(t *testing.T) {
-	f := newFixture(t)
-	givenVarieties(t, f, []varietyRecordings{{"kyu", 5, nil}, {"eky", 1, nil}})
+	givenVarieties(t, f, guardianVarieties)
 
 	body := f.get(t, "/admin/", f.signIn(t, RoleGuardian, RolePrivacyOfficer)).Body.String()
 
-	expectRow(t, body, "Speakers", "2")
-	expectRow(t, body, "Recordings", "6")
-	expectRow(t, body, "eky", "1", "0.5")
-	expectRow(t, body, "kyu", "5", "2.5")
+	expectRow(t, body, "Speakers", "3")
+	expectRow(t, body, "Recordings", "23")
+	expectRow(t, body, "Hours", "11.5")
+	expectRow(t, body, "kyu", "8", "4")
+	expectRow(t, body, "eky", "13", "6.5")
+	expectRow(t, body, "abc", "2", "1")
+	expectRow(t, body, "training", "21", "10.5")
 }
 
 func TestOverviewNavigationOffersOnlyTheRolesPages(t *testing.T) {
