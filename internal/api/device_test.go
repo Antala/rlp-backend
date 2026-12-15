@@ -1,0 +1,133 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Antala/rlp-backend/internal/credential"
+)
+
+func redeem(t *testing.T, f *fixture, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.do(t, request{method: http.MethodPost, path: "/v1/enrolments/redeem", contentType: "application/json", body: []byte(body)})
+}
+
+func codeBody(code string) string {
+	encoded, _ := json.Marshal(map[string]string{"code": code})
+	return string(encoded)
+}
+
+func TestDeviceRedeemReturnsATokenThatAuthenticates(t *testing.T) {
+	f := newFixture(t)
+
+	response := redeem(t, f, codeBody(f.enrolment(t)))
+
+	expectStatus(t, response, http.StatusCreated)
+	token, _ := decode(t, response)["device_token"].(string)
+	if !credential.IsDeviceToken(token) {
+		t.Fatalf("device_token = %q, want rlpd_ and 43 base64url characters", token)
+	}
+	expectStatus(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusNoContent)
+}
+
+func TestDeviceRedeemRefusesAUsedCode(t *testing.T) {
+	f := newFixture(t)
+	code := f.enrolment(t)
+	expectStatus(t, redeem(t, f, codeBody(code)), http.StatusCreated)
+
+	expectError(t, redeem(t, f, codeBody(code)), http.StatusUnauthorized, "unauthorised", "")
+}
+
+func TestDeviceRedeemRefusesAnExpiredCode(t *testing.T) {
+	f := newFixture(t)
+	code := f.enrolment(t)
+	f.clock.Advance(time.Hour)
+
+	expectError(t, redeem(t, f, codeBody(code)), http.StatusUnauthorized, "unauthorised", "")
+}
+
+func TestDeviceRedeemRefusesALowercaseCode(t *testing.T) {
+	f := newFixture(t)
+	code := f.enrolment(t)
+
+	expectError(t, redeem(t, f, codeBody(strings.ToLower(code))), http.StatusUnauthorized, "unauthorised", "")
+}
+
+func TestDeviceRedeemRefusesAMalformedBody(t *testing.T) {
+	f := newFixture(t)
+	code := f.enrolment(t)
+
+	expectError(t, redeem(t, f, "{"), http.StatusBadRequest, "bad_json", "")
+	expectError(t, redeem(t, f, `{"code":"`+code+`","label":"x"}`), http.StatusUnprocessableEntity, "unknown_field", "label")
+	expectError(t, redeem(t, f, `{"code":7}`), http.StatusUnprocessableEntity, "invalid", "code")
+	expectError(t, f.do(t, request{method: http.MethodPost, path: "/v1/enrolments/redeem", contentType: "text/plain", body: []byte(codeBody(code))}),
+		http.StatusUnsupportedMediaType, "unsupported_media_type", "")
+}
+
+func TestDeviceRedeemIsLimitedTo10AMinuteInTotal(t *testing.T) {
+	f := newFixture(t)
+	for range 10 {
+		expectError(t, redeem(t, f, codeBody(credential.NewEnrolmentCode())), http.StatusUnauthorized, "unauthorised", "")
+	}
+
+	response := redeem(t, f, codeBody(f.enrolment(t)))
+
+	expectError(t, response, http.StatusTooManyRequests, "rate_limited", "")
+	if retry := response.Header().Get("Retry-After"); retry != "6" {
+		t.Errorf("Retry-After = %q, want 6", retry)
+	}
+	f.clock.Advance(6 * time.Second)
+	expectStatus(t, redeem(t, f, codeBody(f.enrolment(t))), http.StatusCreated)
+}
+
+func TestDeviceGetRefusesAMissingMalformedOrUnknownToken(t *testing.T) {
+	f := newFixture(t)
+	f.device(t)
+
+	for _, header := range []string{"", "Bearer", "Bearer nonsense", "Basic " + credential.NewDeviceToken(), "Bearer " + credential.NewDeviceToken()} {
+		response := f.do(t, request{method: http.MethodGet, path: "/v1/device", headers: map[string]string{"Authorization": header}})
+
+		expectError(t, response, http.StatusUnauthorized, "unauthorised", "")
+	}
+}
+
+func TestDeviceDeleteRevokesTheToken(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+
+	expectStatus(t, f.do(t, request{method: http.MethodDelete, path: "/v1/device", token: token}), http.StatusNoContent)
+
+	expectError(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusUnauthorized, "unauthorised", "")
+}
+
+func TestDeviceRequestsAreLimitedPerTokenToABurstOf30(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+	other := f.device(t)
+	for range 30 {
+		expectStatus(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusNoContent)
+	}
+
+	response := f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token})
+
+	expectError(t, response, http.StatusTooManyRequests, "rate_limited", "")
+	if retry := response.Header().Get("Retry-After"); retry != "1" {
+		t.Errorf("Retry-After = %q, want 1", retry)
+	}
+	expectStatus(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: other}), http.StatusNoContent)
+	f.clock.Advance(500 * time.Millisecond)
+	expectStatus(t, f.do(t, request{method: http.MethodGet, path: "/v1/device", token: token}), http.StatusNoContent)
+}
+
+func TestDeviceUnknownRouteIsNotFound(t *testing.T) {
+	f := newFixture(t)
+	token := f.device(t)
+
+	response := f.do(t, request{method: http.MethodGet, path: "/v1/speakers", token: token})
+
+	expectStatus(t, response, http.StatusNotFound)
+}

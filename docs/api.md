@@ -24,6 +24,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 |---|---|---|
 | 400 | `bad_json` | mark item failed |
 | 401 | `unauthorised` (missing, unknown or revoked token; bad or used enrolment code) | stop; show "not joined" |
+| 404 | `not_found` (no such endpoint) | mark item failed |
 | 409 | `speaker_unknown`, `recording_unknown` | upload the parent first, then retry |
 | 409 | `owned_elsewhere` | mark item failed |
 | 409 | `audio_exists` | treat as uploaded |
@@ -33,11 +34,11 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 
 ## Join
 
-The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars>"}`, and the dashboard shows the same text under it. The code is 128 bits, single use and expires after 1 hour. The server stores it hashed.
+The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars>"}`, and the dashboard shows the same text under it. The code is 128 random bits as 26 characters of uppercase RFC 4648 base32, unpadded (`^[A-Z2-7]{26}$`); any other case or shape is refused. It is single use and expires after 1 hour. The server stores it hashed.
 
 | Request | Body | Success | Failure |
 |---|---|---|---|
-| `POST /v1/enrolments/redeem`, no auth | `{"code":"…"}` | `201 {"device_token":"rlpd_…"}` | `401 unauthorised` |
+| `POST /v1/enrolments/redeem`, no auth | `{"code":"…"}` | `201 {"device_token":"rlpd_…"}` | `401 unauthorised` (unknown, used, expired or malformed code) |
 | `GET /v1/device` | | `204` (token valid; updates last-seen day) | `401` |
 | `DELETE /v1/device` | | `204` (the phone leaves; token revoked) | `401` |
 
@@ -96,6 +97,7 @@ A `validations.jsonl` row.
 - **Format:** `recording` is a lowercase UUID v4, `validator` matches `^spk-[0-9a-f]{6}$`, `verdict` is `ok` or `bad`, and `corrected_text` is null or at most 2,000 characters.
 - **Recording:** must be known (`409 recording_unknown`) and owned by this device.
 - **Validator:** must be known (`409 speaker_unknown`), not withdrawn (`410 speaker_withdrawn`) and owned by this device.
+- A `410 speaker_withdrawn` here always means the validator has withdrawn. When the recording's speaker has withdrawn, the recording is deleted, so the answer is `409 recording_unknown`.
 - **Consent:** the validator may not be the recording's speaker, and the recording's speaker must allow `training`. Either failure gets `422 consent_refused`, which mirrors the app's `mayValidate`.
 - **Order:** the first upload sets the row's position in a snapshot.
 
