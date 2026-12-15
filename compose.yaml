@@ -7,7 +7,6 @@ name: rlp
 services:
   backend:
     image: ${RLP_IMAGE:-ghcr.io/antala/rlp-backend:latest}
-    build: .
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
