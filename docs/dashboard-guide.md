@@ -52,7 +52,7 @@ Chrome and Firefox keep you signed in at `http://localhost`. Whether Safari does
 ### Add a second passkey
 
 1. Choose **Passkeys** at the top of any page. It lists your passkeys, each with its name and the day it was added; the one you made when you accepted your invitation is called "first passkey".
-2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
+2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, or the server has restarted since, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
 3. Name the new passkey after the device that will hold it, such as "work laptop", in 1 to 40 characters.
 4. Choose **Create a passkey**, and follow what your browser asks.
 
@@ -169,7 +169,7 @@ Every change made on the dashboard is recorded, with every sign-in and sign-out,
 
 ![The Audit log, listing actions by day](images/dashboard-audit.png)
 
-Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number or an admin number. It records no time of day and no address. Entries cannot be changed or deleted.
+Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number or an admin number, with the roles granted for a role change, such as `admin 7: guardian,data-steward`. It records no time of day and no address. Entries cannot be changed or deleted.
 
 Look through it now and then for anything you do not recognise, such as a sign-in by an admin who is away, or a device revoked without a reason you know of. Tell the other admins if you find one.
 

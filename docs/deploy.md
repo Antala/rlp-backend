@@ -111,7 +111,7 @@ When an admin leaves, or their passkey may be in someone else's hands, run `admi
 
 `admin roles --id N --role ROLES` replaces an admin's roles with `ROLES` and ends their sessions, so they next sign in with the new roles.
 
-Both are recorded in the audit log. Neither will remove the last admin holding a role, or take that role from them; the command names the role and stops. Invite the replacement first, or, if the server should be left without that role, add `--allow-last`.
+Both are recorded in the audit log, a role change with the roles granted, such as `admin 7: guardian,data-steward`. Neither will remove the last admin holding a role, or take that role from them; the command names the role and stops. Invite the replacement first, or, if the server should be left without that role, add `--allow-last`.
 
 ### Update
 
