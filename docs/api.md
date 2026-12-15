@@ -10,6 +10,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 - A breaking change gets `/v2`, served alongside `/v1` until no phone uses it. Unknown fields are refused (`422 unknown_field`), so a new field is a contract change in every repo, never a silent addition.
 - Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads.
 - Each speaker and recording belongs to the device that first uploaded it. Another device gets `409 owned_elsewhere`.
+- A withdrawn speaker's tombstone belongs to the same device. Another device sending that speaker id gets `409 owned_elsewhere`, never `410`, so two phones that drew the same id cannot withdraw each other's speaker.
 - Limits:
   - JSON bodies: 16 KiB (`413 too_large`);
   - audio: 1 to 1,048,576 bytes;

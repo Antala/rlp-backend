@@ -7,6 +7,9 @@ cmd/rlp-backend      the binary and its commands
 internal/record      parse and check export rows; pure
 internal/wav         check a WAV header; pure
 internal/wavtest     generated sine WAVs for tests
+internal/recordtest  made-up rows with random ids for tests
+internal/store       SQLite rows, ownership, withdrawal and tombstones
+internal/blob        audio and spoken consent by key
 docs/api.md          the device API contract
 ```
 

@@ -64,3 +64,10 @@ func CheckValidationConsent(validation Validation, recordingSpeaker Speaker) err
 	}
 	return nil
 }
+
+func (validation Validation) Equal(other Validation) bool {
+	return validation.Recording == other.Recording &&
+		validation.Validator == other.Validator &&
+		validation.Verdict == other.Verdict &&
+		equalOptional(validation.CorrectedText, other.CorrectedText)
+}
