@@ -14,7 +14,7 @@ internal/credential  enrolment codes and device tokens
 internal/enrolment   issue join codes for new and returning devices
 internal/api         the device API
 internal/admin       the dashboard: passkeys, sessions, roles and aggregate pages
-internal/httplog     log each request by route pattern, status and duration
+internal/httplog     log each failed request by route pattern, status and duration, with no time
 internal/reconcile   make the blob store match the rows
 internal/snapshot    write the export zip for rlp-asr
 internal/backup      daily database copies in the blob store, kept 30 days, and restore
