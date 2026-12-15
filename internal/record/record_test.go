@@ -788,3 +788,11 @@ func TestErrorMessagesNeverEchoTheSubmittedValue(t *testing.T) {
 		t.Errorf("error = %v, want one that does not echo the value", err)
 	}
 }
+
+func TestIsSpeakerID(t *testing.T) {
+	for text, want := range map[string]bool{"spk-0a1b2c": true, "spk-0A1B2C": false, "spk-0a1b2": false, " spk-0a1b2c": false, "0a1b2c": false} {
+		if got := IsSpeakerID(text); got != want {
+			t.Errorf("IsSpeakerID(%q) = %v, want %v", text, got, want)
+		}
+	}
+}

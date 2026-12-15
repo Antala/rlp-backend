@@ -93,6 +93,11 @@ func (fields object) boolean(key string) (bool, error) {
 	return value, nil
 }
 
+// IsSpeakerID reports whether text is a speaker id as the app issues them.
+func IsSpeakerID(text string) bool {
+	return speakerPattern.MatchString(text)
+}
+
 func checkSpeakerID(field, id, pathID string) error {
 	if !speakerPattern.MatchString(id) {
 		return invalid(field, "A speaker id must be spk- and six lowercase hex digits.")

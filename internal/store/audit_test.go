@@ -49,7 +49,7 @@ func TestBreachLogListsEntriesNewestFirstAndRefusesChange(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
 	for _, summary := range []string{"A made-up first breach", "A made-up second breach"} {
-		if err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", summary, now); err != nil {
+		if _, err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", summary, now); err != nil {
 			t.Fatal(err)
 		}
 	}
