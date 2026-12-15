@@ -20,6 +20,9 @@ Commands:
   withdraw SPEAKER                    delete everything held from a speaker, as the privacy officer asks
   snapshot --out FILE                 write everything held as an export zip for rlp-asr
   admin invite --name NAME --role R   print a one-time URL, valid 24 hours, to become an admin with roles R
+  backup                              store today's copy of the database and delete those 30 days old
+  restore DAY                         replace the database with DAY's backup, then replay later withdrawals;
+                                      stop serve first. Without DAY, list the backups
 
 Roles: operator, data-steward, privacy-officer, guardian, comma-separated.
 
@@ -66,6 +69,10 @@ func dispatch(ctx context.Context, arguments []string, getenv func(string) strin
 		return takeSnapshot(ctx, arguments[1:], getenv)
 	case "withdraw":
 		return withdraw(ctx, arguments[1:], getenv, output)
+	case "backup":
+		return takeBackup(ctx, arguments[1:], getenv)
+	case "restore":
+		return restore(ctx, arguments[1:], getenv, output)
 	case "admin":
 		return adminCommand(ctx, arguments[1:], getenv, output)
 	default:

@@ -21,20 +21,34 @@ func required(getenv func(string) string, name string) (string, error) {
 	return value, nil
 }
 
-// openData opens the database and blob store under RLP_DATA, creating them if need be.
-func openData(ctx context.Context, getenv func(string) string) (*store.Store, *blob.FS, error) {
+// dataDirectory is RLP_DATA, created if need be.
+func dataDirectory(getenv func(string) string) (string, error) {
 	directory, err := required(getenv, "RLP_DATA")
 	if err != nil {
-		return nil, nil, err
+		return "", err
 	}
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, nil, err
-	}
-	rows, err := store.Open(ctx, filepath.Join(directory, "rlp.sqlite"))
+	return directory, os.MkdirAll(directory, 0o700)
+}
+
+func openBlobs(directory string) blob.Store {
+	return blob.NewFS(filepath.Join(directory, "blobs"))
+}
+
+// openData opens the database and blob store under RLP_DATA, creating them if need be.
+func openData(ctx context.Context, getenv func(string) string) (*store.Store, blob.Store, error) {
+	directory, err := dataDirectory(getenv)
 	if err != nil {
 		return nil, nil, err
 	}
-	return rows, blob.NewFS(filepath.Join(directory, "blobs")), nil
+	rows, err := store.Open(ctx, databasePath(directory))
+	if err != nil {
+		return nil, nil, err
+	}
+	return rows, openBlobs(directory), nil
+}
+
+func databasePath(directory string) string {
+	return filepath.Join(directory, "rlp.sqlite")
 }
 
 // parseFlags reports a bad flag as a usage error, without printing anything itself.

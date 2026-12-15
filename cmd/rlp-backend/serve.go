@@ -14,9 +14,10 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/admin"
 	"github.com/Antala/rlp-backend/internal/api"
+	"github.com/Antala/rlp-backend/internal/reconcile"
 )
 
-// serve runs the device API and the dashboard until ctx ends, reconciling the blob store at the start and every hour.
+// serve runs the device API and the dashboard until ctx ends, reconciling the blob store at the start and every hour, and backing up the database at the start and every day.
 // The dashboard listens on its own address, so an operator can keep it off the public internet, unless both addresses are the same.
 func serve(ctx context.Context, arguments []string, getenv func(string) string, logOutput io.Writer) error {
 	if err := parseFlags(flag.NewFlagSet("serve", flag.ContinueOnError), arguments); err != nil {
@@ -35,6 +36,10 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err != nil {
 		return err
 	}
+	directory, err := dataDirectory(getenv)
+	if err != nil {
+		return err
+	}
 	rows, blobs, err := openData(ctx, getenv)
 	if err != nil {
 		return err
@@ -42,6 +47,14 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	defer rows.Close()
 
 	logger := slog.New(slog.NewJSONHandler(logOutput, nil))
+	// Replay before serving, so that a database restored from backup never serves a speaker who has since withdrawn.
+	replayed, err := reconcile.ReplayWithdrawals(ctx, rows, blobs, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if replayed > 0 {
+		logger.Info("replayed withdrawals", "count", replayed)
+	}
 	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Logger: logger, Now: time.Now})
 	dashboardHandler, err := admin.New(admin.Config{
 		Rows:              rows,
@@ -54,7 +67,13 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err != nil {
 		return err
 	}
-	go reconcileHourly(ctx, deviceAPI, logger)
+	// Stop the background work and wait for it before the database closes.
+	ctx, cancel := context.WithCancel(ctx)
+	var background sync.WaitGroup
+	defer background.Wait()
+	defer cancel()
+	background.Go(func() { reconcileHourly(ctx, deviceAPI, logger) })
+	background.Go(func() { backUpDaily(ctx, rows, blobs, directory, logger) })
 
 	handlers := map[string]http.Handler{address: deviceAPI, adminAddress: dashboardHandler}
 	if address == adminAddress {
