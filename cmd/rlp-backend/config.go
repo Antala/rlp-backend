@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -46,4 +47,26 @@ func parseFlags(flags *flag.FlagSet, arguments []string) error {
 		return fmt.Errorf("%w: unexpected argument %q", errUsage, flags.Arg(0))
 	}
 	return nil
+}
+
+// adminListenAddress keeps the dashboard on this machine unless RLP_ADMIN_LISTEN says otherwise.
+func adminListenAddress(getenv func(string) string) string {
+	if address := getenv("RLP_ADMIN_LISTEN"); address != "" {
+		return address
+	}
+	return "localhost:8081"
+}
+
+// dashboardURL is RLP_ADMIN_URL, or http:// and the admin listen address.
+func dashboardURL(getenv func(string) string) (*url.URL, error) {
+	text := getenv("RLP_ADMIN_URL")
+	if text == "" {
+		text = "http://" + adminListenAddress(getenv)
+	}
+	parsed, err := url.Parse(text)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || (parsed.Path != "" && parsed.Path != "/") {
+		return nil, fmt.Errorf("RLP_ADMIN_URL must be an origin such as https://admin.rlp.example")
+	}
+	parsed.Path = ""
+	return parsed, nil
 }

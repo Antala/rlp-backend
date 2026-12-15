@@ -2,25 +2,28 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"github.com/Antala/rlp-backend/internal/credential"
+	"github.com/Antala/rlp-backend/internal/enrolment"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
-// enrol prints the join text a phone redeems, as the dashboard's QR code holds it.
+// enrol prints the join text a phone redeems, as the dashboard's QR code holds it: for a new device, or to rejoin an enrolled one.
 func enrol(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
 	flags := flag.NewFlagSet("enrol", flag.ContinueOnError)
-	label := flags.String("label", "", `the device's label, such as "Phone 3", never a person's name`)
+	label := flags.String("label", "", `a new device's label, such as "Phone 3", never a person's name`)
+	device := flags.Int64("device", 0, "an enrolled device to give a new token, keeping what it uploaded")
 	if err := parseFlags(flags, arguments); err != nil {
 		return err
 	}
-	if !isLabel(*label) {
+	if (*label == "") == (*device == 0) {
+		return fmt.Errorf("%w: give either --label or --device", errUsage)
+	}
+	if *device == 0 && !enrolment.IsLabel(*label) {
 		return fmt.Errorf("%w: --label must be 1 to 64 printable characters", errUsage)
 	}
 	publicURL, err := required(getenv, "RLP_PUBLIC_URL")
@@ -33,26 +36,27 @@ func enrol(ctx context.Context, arguments []string, getenv func(string) string, 
 	}
 	defer rows.Close()
 
-	code := credential.NewEnrolmentCode()
-	if err := rows.CreateEnrolment(ctx, *label, credential.Hash(code), time.Now().Add(time.Hour)); err != nil {
+	text, err := issueJoinText(ctx, rows, *label, store.DeviceID(*device), publicURL)
+	if err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(struct {
-		RLP  int    `json:"rlp"`
-		URL  string `json:"url"`
-		Code string `json:"code"`
-	}{1, publicURL, code})
+	_, err = fmt.Fprintln(output, text)
+	return err
 }
 
-func isLabel(label string) bool {
-	length := utf8.RuneCountInString(label)
-	if length < 1 || length > 64 {
-		return false
-	}
-	for _, character := range label {
-		if !unicode.IsPrint(character) {
-			return false
+// issueJoinText enrols a new device with label, or rejoins device when it is not zero, and records it in the audit log.
+func issueJoinText(ctx context.Context, rows *store.Store, label string, device store.DeviceID, publicURL string) (string, error) {
+	now := time.Now()
+	if device == 0 {
+		text, err := enrolment.New(ctx, rows, label, publicURL, now)
+		if err != nil {
+			return "", err
 		}
+		return text, rows.AppendAudit(ctx, 0, "device-enrol", label, now.UTC())
 	}
-	return true
+	text, err := enrolment.ForDevice(ctx, rows, device, publicURL, now)
+	if err != nil {
+		return "", err
+	}
+	return text, rows.AppendAudit(ctx, 0, "device-reenrol", strconv.FormatInt(int64(device), 10), now.UTC())
 }

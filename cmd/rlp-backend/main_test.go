@@ -43,6 +43,11 @@ func enrolDevice(t *testing.T, env environment) joinText {
 	if status != 0 {
 		t.Fatalf("enrol: status %d: %s", status, errorOutput)
 	}
+	return decodeJoin(t, output)
+}
+
+func decodeJoin(t *testing.T, output string) joinText {
+	t.Helper()
 	var join joinText
 	if err := json.Unmarshal([]byte(output), &join); err != nil {
 		t.Fatalf("output %q is not JSON: %v", output, err)
@@ -50,16 +55,32 @@ func enrolDevice(t *testing.T, env environment) joinText {
 	return join
 }
 
-// startServe runs the serve command on a free local port until the test ends, and returns its base URL.
-func startServe(t *testing.T, env environment) string {
+func freeAddress(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	listener.Close()
+	defer listener.Close()
+	return listener.Addr().String()
+}
+
+// startServe runs the serve command on free local ports until the test ends, and returns the device API's base URL.
+// The dashboard listens on its own free port unless env already names one.
+func startServe(t *testing.T, env environment) string {
+	t.Helper()
+	address := freeAddress(t)
+	if env["RLP_ADMIN_LISTEN"] == "" {
+		env["RLP_ADMIN_LISTEN"] = freeAddress(t)
+	}
+	return startServeAt(t, env, address)
+}
+
+// startServeAt runs serve with env, whose RLP_ADMIN_LISTEN must be set, and waits for the device API at address.
+func startServeAt(t *testing.T, env environment, address string) string {
+	t.Helper()
 	env["RLP_LISTEN"] = address
+	env["RLP_ADMIN_URL"] = "http://localhost"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int)

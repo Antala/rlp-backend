@@ -14,14 +14,21 @@ import (
 const usage = `usage: rlp-backend <command> [options]
 
 Commands:
-  serve                 run the device API
-  enrol --label LABEL   create a single-use enrolment and print its join text
-  snapshot --out FILE   write everything held as an export zip for rlp-asr
+  serve                               run the device API and the dashboard
+  enrol --label LABEL                 print a single-use join text for a new phone
+  enrol --device ID                   print a single-use join text that rejoins a device, keeping its uploads
+  withdraw SPEAKER                    delete everything held from a speaker, as the privacy officer asks
+  snapshot --out FILE                 write everything held as an export zip for rlp-asr
+  admin invite --name NAME --role R   print a one-time URL, valid 24 hours, to become an admin with roles R
+
+Roles: operator, data-steward, privacy-officer, guardian, comma-separated.
 
 Environment:
-  RLP_DATA        directory holding rlp.sqlite and blobs/ (required)
-  RLP_PUBLIC_URL  the URL phones reach the server at (enrol)
-  RLP_LISTEN      address serve listens on (default localhost:8080)
+  RLP_DATA          directory holding rlp.sqlite and blobs/ (required)
+  RLP_PUBLIC_URL    the URL phones reach the server at (enrol, serve)
+  RLP_LISTEN        address the device API listens on (default localhost:8080)
+  RLP_ADMIN_LISTEN  address the dashboard listens on (default localhost:8081)
+  RLP_ADMIN_URL     the dashboard's origin as admins reach it (default http:// and RLP_ADMIN_LISTEN)
 `
 
 // errUsage marks an error in how the command was called, which exits 2 with the usage.
@@ -57,6 +64,10 @@ func dispatch(ctx context.Context, arguments []string, getenv func(string) strin
 		return enrol(ctx, arguments[1:], getenv, output)
 	case "snapshot":
 		return takeSnapshot(ctx, arguments[1:], getenv)
+	case "withdraw":
+		return withdraw(ctx, arguments[1:], getenv, output)
+	case "admin":
+		return adminCommand(ctx, arguments[1:], getenv, output)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, arguments[0])
 	}
