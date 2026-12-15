@@ -67,7 +67,10 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	if err != nil {
 		return err
 	}
-	blobs := openBlobs(directory)
+	blobs, err := openBlobs(getenv, directory)
+	if err != nil {
+		return err
+	}
 	if flags.NArg() != 1 {
 		return listBackups(ctx, blobs)
 	}

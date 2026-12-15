@@ -30,8 +30,37 @@ func dataDirectory(getenv func(string) string) (string, error) {
 	return directory, os.MkdirAll(directory, 0o700)
 }
 
-func openBlobs(directory string) blob.Store {
-	return blob.NewFS(filepath.Join(directory, "blobs"))
+// openBlobs opens the blob store RLP_BLOB names: fs, the default, under directory, or s3 as the RLP_S3_ settings name it.
+func openBlobs(getenv func(string) string, directory string) (blob.Store, error) {
+	switch getenv("RLP_BLOB") {
+	case "", "fs":
+		return blob.NewFS(filepath.Join(directory, "blobs")), nil
+	case "s3":
+		return openS3(getenv)
+	default:
+		return nil, fmt.Errorf("RLP_BLOB must be fs or s3")
+	}
+}
+
+func openS3(getenv func(string) string) (blob.Store, error) {
+	config := blob.S3Config{Region: getenv("RLP_S3_REGION")}
+	settings := []struct {
+		name  string
+		value *string
+	}{
+		{"RLP_S3_ENDPOINT", &config.Endpoint},
+		{"RLP_S3_BUCKET", &config.Bucket},
+		{"RLP_S3_ACCESS_KEY", &config.AccessKey},
+		{"RLP_S3_SECRET_KEY", &config.SecretKey},
+	}
+	for _, setting := range settings {
+		value, err := required(getenv, setting.name)
+		if err != nil {
+			return nil, err
+		}
+		*setting.value = value
+	}
+	return blob.NewS3(config)
 }
 
 // openData opens the database and blob store under RLP_DATA, creating them if need be.
@@ -40,11 +69,15 @@ func openData(ctx context.Context, getenv func(string) string) (*store.Store, bl
 	if err != nil {
 		return nil, nil, err
 	}
+	blobs, err := openBlobs(getenv, directory)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := store.Open(ctx, databasePath(directory))
 	if err != nil {
 		return nil, nil, err
 	}
-	return rows, openBlobs(directory), nil
+	return rows, blobs, nil
 }
 
 func databasePath(directory string) string {

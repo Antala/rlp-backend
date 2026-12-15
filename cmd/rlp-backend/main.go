@@ -27,7 +27,12 @@ Commands:
 Roles: operator, data-steward, privacy-officer, guardian, comma-separated.
 
 Environment:
-  RLP_DATA          directory holding rlp.sqlite and blobs/ (required)
+  RLP_DATA          directory holding rlp.sqlite, and blobs/ when RLP_BLOB is fs (required)
+  RLP_BLOB          where audio, withdrawal markers and backups go: fs (default) or s3
+  RLP_S3_ENDPOINT   the S3 service's origin, such as https://s3.fr-par.scw.cloud (s3)
+  RLP_S3_REGION     the S3 region, such as fr-par (s3; asked of the service when empty)
+  RLP_S3_BUCKET     the bucket, which must exist (s3)
+  RLP_S3_ACCESS_KEY, RLP_S3_SECRET_KEY  the S3 credentials (s3)
   RLP_PUBLIC_URL    the URL phones reach the server at (enrol, serve)
   RLP_LISTEN        address the device API listens on (default localhost:8080)
   RLP_ADMIN_LISTEN  address the dashboard listens on (default localhost:8081)
