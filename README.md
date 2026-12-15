@@ -1,6 +1,6 @@
 # rlp-backend
 
-Upload server for the [Refugee Language Project](../rlp-software). Phones running [rlp-app](../rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](../rlp-asr).
+Upload server for the Refugee Language Project. Phones running [rlp-app](https://github.com/Antala/rlp-app) that have joined send their speakers, recordings, checks and audio here, and the operator takes snapshots in the app's export format for [rlp-asr](https://github.com/Antala/rlp-asr). Templates for consent, stewardship and the decisions a community makes first are in [rlp-docs](https://github.com/Antala/rlp-docs).
 
 To run it for a community, follow [`docs/deploy.md`](docs/deploy.md): Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway.
 
@@ -55,7 +55,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 - **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
 - **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
 
-Each admin should register a passkey on two devices, by accepting two invitations. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-software#23).
+Each admin should register a passkey on two devices, by accepting two invitations. TODO: let a signed-in admin add a second passkey to their own account (issue Antala/rlp-backend#2).
 
 ### Walk the dashboard locally
 

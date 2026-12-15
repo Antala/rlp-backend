@@ -1,6 +1,6 @@
 # rlp-backend
 
-The Refugee Language Project's upload server: phones that have joined send what an export would hold, and the operator writes snapshots in the export format for `rlp-asr`. The workspace rules, above all on community data, are in `Antala/rlp-software`'s `CLAUDE.md`. `docs/api.md` is the device API.
+The Refugee Language Project's upload server: phones that have joined send what an export would hold, and the operator writes snapshots in the export format for `rlp-asr`. Its community data rules, at the end, outrank every other rule here. `docs/api.md` is the device API.
 
 ```
 cmd/rlp-backend      the binary and its commands
@@ -34,3 +34,13 @@ Verify with `make test` (vet, race tests, govulncheck, dependency licences), wit
 - A restore must replay the `withdrawals/` markers before serving; `serve` and `restore` both do. Nothing may serve a database without that replay.
 - Caddy writes no access log, and its error loggers that name an address or path stay excluded (`deploy/Caddyfile`).
 - Dependencies must be MIT, BSD, Apache-2.0, ISC or MPL-2.0; `make test` checks.
+
+## Community data
+
+The people whose voices this project collects are refugees, some with family in an active conflict zone. Their safety outranks every other goal here.
+
+- Recordings, transcripts, consent, exports and anything else from a speaker never go into git, an issue, a PR, a log or a message. Test with generated audio and made-up text.
+- No names, locations, phone numbers, device ids or clock times attach to a recording. A speaker is a random id issued at consent.
+- A speaker who withdraws is removed everywhere: on the phone, on the server, in exports and in any dataset built from them.
+- Nothing is collected until the community has agreed the variety, script and data licence. Choices the community has not made are TODOs, not defaults.
+- Community contacts are named in the repository only once they have agreed to it.

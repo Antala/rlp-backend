@@ -2,7 +2,7 @@
 
 This guide is for whoever runs the server for a community. It assumes you can open a terminal and copy commands, not that you are a developer.
 
-The server holds recordings of refugees' voices. Before any phone joins a real server, the community must have agreed the provider, the region and the wording of the consent (see `docs/stewardship.md` in `rlp-software`). TODO: the community decides the provider and region; until then, run the server for testing only, with made-up data.
+The server holds recordings of refugees' voices. Before any phone joins a real server, the community must have agreed the provider, the region and the wording of the consent (see the stewardship and consent templates in [rlp-docs](https://github.com/Antala/rlp-docs)). TODO: the community decides the provider and region; until then, run the server for testing only, with made-up data.
 
 There are three ways to run it, all from the same container image:
 
@@ -133,7 +133,7 @@ The markers live in the blob store, so a restore can re-apply only those the blo
 
 What a restore loses, and what to do about it:
 
-- **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-software#23).
+- **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-backend#3).
 - **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so their requests get `401` (or `429` for a while, if many unknown tokens arrive at once), and the phone's Settings then says the server revoked its access and to join again. On the Devices page, give a device still listed there a rejoin code, not a new join code, so it keeps its speakers; give a device not listed a new join code.
 - **Devices revoked after the backup day** are no longer revoked. Revoke them again on the Devices page.
 - **Snapshots taken since the backup day** drop out of the register, so a later withdrawal will not list them. Tell the data steward, who should note them by hand.
