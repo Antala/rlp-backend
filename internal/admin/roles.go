@@ -43,3 +43,11 @@ func holdsAny(names []string, allowed []Role) bool {
 	}
 	return false
 }
+
+func roleNames(roles []Role) []string {
+	names := make([]string, len(roles))
+	for index, role := range roles {
+		names[index] = string(role)
+	}
+	return names
+}

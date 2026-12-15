@@ -20,6 +20,11 @@ Commands:
   withdraw SPEAKER                    delete everything held from a speaker, as the privacy officer asks
   snapshot --out FILE                 write everything held as an export zip for rlp-asr
   admin invite --name NAME --role R   print a one-time URL, valid 24 hours, to become an admin with roles R
+  admin list                          list each admin's number, name, roles and the day they were invited
+  admin remove --id N [--allow-last]  delete admin N's passkeys and end their sessions
+  admin roles --id N --role R [--allow-last]
+                                      replace admin N's roles with R and end their sessions. Each refuses
+                                      to leave no admin with a role unless given --allow-last
   backup                              store today's copy of the database and delete those 30 days old
   restore DAY                         replace the database with DAY's backup, then replay later withdrawals;
                                       stop serve first. Without DAY, list the backups

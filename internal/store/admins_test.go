@@ -3,13 +3,14 @@ package store
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 func givenInvite(t *testing.T, store *Store, tokenHash []byte, expiresAt time.Time) {
 	t.Helper()
-	if err := store.CreateInvite(context.Background(), "Operator", []string{"operator", "guardian"}, tokenHash, expiresAt); err != nil {
+	if err := store.CreateInvite(context.Background(), "Operator", []string{"operator", "guardian"}, tokenHash, now, expiresAt); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -129,4 +130,168 @@ func TestDeletedSessionIsUnauthorised(t *testing.T) {
 
 	_, err := store.Session(context.Background(), []byte("session"), now, time.Hour)
 	expectError(t, err, ErrUnauthorised)
+}
+
+// givenSignedInAdmin creates an admin with roles, invited the day before now, and a session named after their handle.
+func givenSignedInAdmin(t *testing.T, store *Store, handle string, roles ...string) AdminID {
+	t.Helper()
+	invite := []byte("invite " + handle)
+	if err := store.CreateInvite(context.Background(), "Made-up "+handle, roles, invite, now.Add(-24*time.Hour), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := store.AcceptInvite(context.Background(), invite, []byte(handle), []byte("passkey "+handle), []byte(`{}`), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return admin
+}
+
+func expectSignedOut(t *testing.T, store *Store, handle string) {
+	t.Helper()
+	_, err := store.Session(context.Background(), []byte("session "+handle), now, time.Hour)
+	expectError(t, err, ErrUnauthorised)
+}
+
+func expectSignedIn(t *testing.T, store *Store, handle string) {
+	t.Helper()
+	if _, err := store.Session(context.Background(), []byte("session "+handle), now, time.Hour); err != nil {
+		t.Fatalf("session of %s: %v", handle, err)
+	}
+}
+
+func TestAdminsListsEachAdminWithTheirRolesAndTheDayTheyWereInvited(t *testing.T) {
+	store := openStore(t)
+	first := givenSignedInAdmin(t, store, "first", "operator")
+	second := givenSignedInAdmin(t, store, "second", "data-steward", "privacy-officer")
+
+	admins, err := store.Admins(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AdminSummary{
+		{ID: first, Name: "Made-up first", Roles: []string{"operator"}, InvitedOn: "2026-12-14"},
+		{ID: second, Name: "Made-up second", Roles: []string{"data-steward", "privacy-officer"}, InvitedOn: "2026-12-14"},
+	}
+	if !slices.EqualFunc(admins, want, func(a, b AdminSummary) bool {
+		return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Roles, b.Roles) && a.InvitedOn == b.InvitedOn
+	}) {
+		t.Errorf("admins = %+v, want %+v", admins, want)
+	}
+}
+
+func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList(t *testing.T) {
+	store := openStore(t)
+	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
+	staying := givenSignedInAdmin(t, store, "staying", "operator")
+	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+		t.Fatal(err)
+	}
+
+	expectSignedOut(t, store, "leaving")
+	_, err := store.Session(context.Background(), []byte("second session"), now, time.Hour)
+	expectError(t, err, ErrUnauthorised)
+	_, err = store.AdminByUserHandle(context.Background(), []byte("leaving"))
+	expectError(t, err, ErrUnauthorised)
+	expectSignedIn(t, store, "staying")
+	admins, err := store.Admins(context.Background())
+	if err != nil || len(admins) != 1 || admins[0].ID != staying {
+		t.Errorf("admins = %+v (%v), want only the one staying", admins, err)
+	}
+}
+
+func TestRemoveAdminKeepsTheirNameInTheAuditAndBreachLogs(t *testing.T) {
+	store := openStore(t)
+	leaving := givenSignedInAdmin(t, store, "leaving", "privacy-officer")
+	givenSignedInAdmin(t, store, "staying", "privacy-officer")
+	if err := store.AppendAudit(context.Background(), leaving, "sign-in", "admin 1", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordBreach(context.Background(), leaving, "2026-12-14", "Made-up breach", now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := store.AuditLog(context.Background(), 1)
+	if err != nil || len(entries) != 1 || entries[0].Admin != "Made-up leaving" {
+		t.Errorf("audit log = %+v (%v), want the removed admin named", entries, err)
+	}
+	breaches, err := store.Breaches(context.Background())
+	if err != nil || len(breaches) != 1 || breaches[0].Admin != "Made-up leaving" {
+		t.Errorf("breaches = %+v (%v), want the removed admin named", breaches, err)
+	}
+}
+
+func TestRemoveAdminRefusesTheLastHolderOfARoleUnlessAllowed(t *testing.T) {
+	store := openStore(t)
+	officer := givenSignedInAdmin(t, store, "officer", "operator", "privacy-officer")
+	givenSignedInAdmin(t, store, "operator", "operator")
+
+	err := store.RemoveAdmin(context.Background(), officer, false, now)
+
+	expectError(t, err, ErrLastHolder)
+	if !strings.Contains(err.Error(), "privacy-officer") {
+		t.Errorf("error %q does not name the role", err)
+	}
+	expectSignedIn(t, store, "officer")
+	if err := store.RemoveAdmin(context.Background(), officer, true, now); err != nil {
+		t.Fatal(err)
+	}
+	expectSignedOut(t, store, "officer")
+}
+
+func TestRemoveAdminRefusesAnUnknownOrRemovedAdmin(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	if err := store.RemoveAdmin(context.Background(), admin, true, now); err != nil {
+		t.Fatal(err)
+	}
+
+	expectError(t, store.RemoveAdmin(context.Background(), admin, true, now), ErrAdminUnknown)
+	expectError(t, store.RemoveAdmin(context.Background(), admin+1, true, now), ErrAdminUnknown)
+	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"operator"}, true), ErrAdminUnknown)
+}
+
+func TestSetAdminRolesReplacesTheirRolesAndEndsTheirSessions(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	givenSignedInAdmin(t, store, "other", "operator")
+
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian", "data-steward"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	expectSignedOut(t, store, "admin")
+	expectSignedIn(t, store, "other")
+	found, err := store.AdminByUserHandle(context.Background(), []byte("admin"))
+	if err != nil || !slices.Equal(found.Roles, []string{"guardian", "data-steward"}) || len(found.Credentials) != 1 {
+		t.Errorf("admin = %+v (%v), want the new roles and their passkey", found, err)
+	}
+}
+
+func TestSetAdminRolesRefusesToTakeARoleFromItsLastHolderUnlessAllowed(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "privacy-officer")
+
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"privacy-officer", "guardian"}, false); err != nil {
+		t.Fatalf("adding a role: %v", err)
+	}
+	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, false), ErrLastHolder)
+	found, err := store.AdminByUserHandle(context.Background(), []byte("admin"))
+	if err != nil || !slices.Equal(found.Roles, []string{"privacy-officer", "guardian"}) {
+		t.Errorf("admin = %+v (%v), want the roles unchanged", found, err)
+	}
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, true); err != nil {
+		t.Fatal(err)
+	}
 }
