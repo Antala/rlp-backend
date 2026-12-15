@@ -54,6 +54,8 @@ func New(config Config) *Server {
 	server.routes.HandleFunc("PUT /v1/speakers/{speaker}", server.authenticated(server.putSpeaker))
 	server.routes.HandleFunc("PUT /v1/recordings/{id}", server.authenticated(server.putRecording))
 	server.routes.HandleFunc("PUT /v1/validations/{recording}/{validator}", server.authenticated(server.putValidation))
+	server.routes.HandleFunc("PUT /v1/recordings/{id}/audio", server.authenticated(server.putRecordingAudio))
+	server.routes.HandleFunc("PUT /v1/speakers/{speaker}/consent-audio", server.authenticated(server.putConsentAudio))
 	server.routes.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
 		writeError(response, http.StatusNotFound, "not_found", "There is no such endpoint.", "")
 	})

@@ -110,12 +110,13 @@ A `validations.jsonl` row.
 
 - **Headers:**
   - `Content-Type: audio/wav` (`415 unsupported_media_type`);
-  - `Content-Length` of 1 to 1,048,576 (`413 too_large` above it);
-  - `Content-SHA256`: the body's SHA-256 as 64 lowercase hex digits.
+  - `Content-Length` of 1 to 1,048,576 (`413 too_large` above it; `422 invalid_audio` when missing or 0, so a chunked body is refused);
+  - `Content-SHA256`: the body's SHA-256 as 64 lowercase hex digits (`422 invalid_audio` when missing or malformed).
 - **Before the body is read,** the server checks:
-  - the token;
+  - the token, then the headers above;
   - that the parent row exists (`409 recording_unknown` or `speaker_unknown`), is owned by this device (`409 owned_elsewhere`) and is not withdrawn (`410 speaker_withdrawn`);
-  - for spoken consent, that the speaker row has `consent_audio` set (`422 invalid`).
+  - for spoken consent, that the speaker row has `consent_audio` set (`422 invalid`, `field` `consent_audio`);
+  - whether audio is already stored, and if so answers at once (below) without reading the body.
 - **The body** must match `Content-SHA256` and be RIFF/WAVE, PCM format 1, 16000 Hz, 1 channel and 16 bits, with a `data` chunk. Otherwise `422 invalid_audio`.
   - A `data` chunk whose declared size runs past the end of the file is accepted, and only the bytes the file holds count, as the app's `WavInfo.parse` counts them. Any other chunk that runs past the end is refused.
   - A recording's `data` bytes ÷ 32000 must be within 0.1 s of its `duration_s`.
@@ -126,6 +127,7 @@ A `validations.jsonl` row.
   - a different digest already stored: `409 audio_exists`, which the client treats as uploaded.
 - The server writes the file to the blob store, re-checks for a tombstone, and deletes the file if one has appeared, before it marks the row stored.
 - A failed or interrupted upload is retried whole. Nothing is kept from it.
+- A speaker row that drops `consent_audio` has its stored spoken consent deleted; naming it again needs a new upload.
 
 ## Upload order on the phone
 

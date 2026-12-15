@@ -53,6 +53,9 @@ func putSpeaker(ctx context.Context, transaction *sql.Tx, device DeviceID, speak
 		if err := queueBlobDeletion(ctx, transaction, *stored.ConsentAudio); err != nil {
 			return "", err
 		}
+		if _, err := transaction.ExecContext(ctx, "UPDATE speakers SET consent_audio_sha256 = NULL WHERE speaker = ?", speaker.Speaker); err != nil {
+			return "", err
+		}
 	}
 	_, err = transaction.ExecContext(ctx, "UPDATE speakers SET row = ? WHERE speaker = ?", string(row), speaker.Speaker)
 	return Stored, err
