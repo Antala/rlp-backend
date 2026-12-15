@@ -196,4 +196,4 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 An admin who has lost a passkey but has a second one signs in with that. One who has lost every passkey needs a new invitation from whoever runs the server.
 
-The dashboard cannot yet remove an admin, change an admin's roles, list the admins or sign another admin out. An admin who leaves, or whose passkey may be in someone else's hands, can still sign in. Tell whoever runs the server, and record it in the Breach log if a passkey may be in someone else's hands. TODO: let whoever runs the server remove an admin and end their sessions.
+The dashboard cannot yet remove an admin, change an admin's roles, list the admins or sign another admin out. An admin who leaves, or whose passkey may be in someone else's hands, can still sign in. Tell whoever runs the server, and record it in the Breach log if a passkey may be in someone else's hands. TODO: let whoever runs the server remove an admin and end their sessions (#5).
