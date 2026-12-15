@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -193,7 +194,7 @@ func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList
 		t.Fatal(err)
 	}
 
-	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,12 +221,12 @@ func TestRemoveAdminKeepsTheirNameInTheAuditAndBreachLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err != nil {
 		t.Fatal(err)
 	}
 
-	entries, err := store.AuditLog(context.Background(), 1)
-	if err != nil || len(entries) != 1 || entries[0].Admin != "Made-up leaving" {
+	entries, err := store.AuditLog(context.Background(), 2)
+	if err != nil || len(entries) != 2 || entries[1].Admin != "Made-up leaving" {
 		t.Errorf("audit log = %+v (%v), want the removed admin named", entries, err)
 	}
 	breaches, err := store.Breaches(context.Background())
@@ -239,14 +240,14 @@ func TestRemoveAdminRefusesTheLastHolderOfARoleUnlessAllowed(t *testing.T) {
 	officer := givenSignedInAdmin(t, store, "officer", "operator", "privacy-officer")
 	givenSignedInAdmin(t, store, "operator", "operator")
 
-	err := store.RemoveAdmin(context.Background(), officer, false, now)
+	err := store.RemoveAdmin(context.Background(), officer, false, removal(officer))
 
 	expectError(t, err, ErrLastHolder)
 	if !strings.Contains(err.Error(), "privacy-officer") {
 		t.Errorf("error %q does not name the role", err)
 	}
 	expectSignedIn(t, store, "officer")
-	if err := store.RemoveAdmin(context.Background(), officer, true, now); err != nil {
+	if err := store.RemoveAdmin(context.Background(), officer, true, removal(officer)); err != nil {
 		t.Fatal(err)
 	}
 	expectSignedOut(t, store, "officer")
@@ -255,13 +256,13 @@ func TestRemoveAdminRefusesTheLastHolderOfARoleUnlessAllowed(t *testing.T) {
 func TestRemoveAdminRefusesAnUnknownOrRemovedAdmin(t *testing.T) {
 	store := openStore(t)
 	admin := givenSignedInAdmin(t, store, "admin", "operator")
-	if err := store.RemoveAdmin(context.Background(), admin, true, now); err != nil {
+	if err := store.RemoveAdmin(context.Background(), admin, true, removal(admin)); err != nil {
 		t.Fatal(err)
 	}
 
-	expectError(t, store.RemoveAdmin(context.Background(), admin, true, now), ErrAdminUnknown)
-	expectError(t, store.RemoveAdmin(context.Background(), admin+1, true, now), ErrAdminUnknown)
-	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"operator"}, true), ErrAdminUnknown)
+	expectError(t, store.RemoveAdmin(context.Background(), admin, true, removal(admin)), ErrAdminUnknown)
+	expectError(t, store.RemoveAdmin(context.Background(), admin+1, true, removal(admin+1)), ErrAdminUnknown)
+	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"operator"}, true, roleChange(admin)), ErrAdminUnknown)
 }
 
 func TestSetAdminRolesReplacesTheirRolesAndEndsTheirSessions(t *testing.T) {
@@ -269,7 +270,7 @@ func TestSetAdminRolesReplacesTheirRolesAndEndsTheirSessions(t *testing.T) {
 	admin := givenSignedInAdmin(t, store, "admin", "operator")
 	givenSignedInAdmin(t, store, "other", "operator")
 
-	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian", "data-steward"}, false); err != nil {
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian", "data-steward"}, false, roleChange(admin)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -285,15 +286,15 @@ func TestSetAdminRolesRefusesToTakeARoleFromItsLastHolderUnlessAllowed(t *testin
 	store := openStore(t)
 	admin := givenSignedInAdmin(t, store, "admin", "privacy-officer")
 
-	if err := store.SetAdminRoles(context.Background(), admin, []string{"privacy-officer", "guardian"}, false); err != nil {
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"privacy-officer", "guardian"}, false, roleChange(admin)); err != nil {
 		t.Fatalf("adding a role: %v", err)
 	}
-	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, false), ErrLastHolder)
+	expectError(t, store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, false, roleChange(admin)), ErrLastHolder)
 	found, err := store.AdminByUserHandle(context.Background(), []byte("admin"))
 	if err != nil || !slices.Equal(found.Roles, []string{"privacy-officer", "guardian"}) {
 		t.Errorf("admin = %+v (%v), want the roles unchanged", found, err)
 	}
-	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, true); err != nil {
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"guardian"}, true, roleChange(admin)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -339,7 +340,7 @@ func TestAddPasskeyGivesTheAdminAnotherNamedPasskey(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
 
-	if err := store.AddPasskey(context.Background(), admin.ID, []byte("second id"), []byte(`{"id":"z"}`), "work laptop", now.Add(48*time.Hour)); err != nil {
+	if err := store.AddPasskey(context.Background(), admin.ID, []byte("second id"), []byte(`{"id":"z"}`), "work laptop", passkeyAddition(admin.ID, now.Add(48*time.Hour))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -364,11 +365,11 @@ func TestAddPasskeyRefusesARemovedAdmin(t *testing.T) {
 	store := openStore(t)
 	givenSignedInAdmin(t, store, "staying", "operator")
 	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
-	if err := store.RemoveAdmin(context.Background(), leaving, false, now); err != nil {
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err != nil {
 		t.Fatal(err)
 	}
 
-	err := store.AddPasskey(context.Background(), leaving, []byte("second id"), []byte(`{}`), "work laptop", now)
+	err := store.AddPasskey(context.Background(), leaving, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(leaving, now))
 
 	expectError(t, err, ErrUnauthorised)
 	if passkeys, err := store.Passkeys(context.Background(), leaving); err != nil || len(passkeys) != 0 {
@@ -395,4 +396,128 @@ func TestSessionKnowsWhenItLastProvedAPasskey(t *testing.T) {
 	if err != nil || !found.ProvedAt.Equal(now.Add(20*time.Minute)) {
 		t.Errorf("proved at %v (%v), want 20 minutes later", found.ProvedAt, err)
 	}
+}
+
+func removal(admin AdminID) Audit {
+	return Audit{Action: "admin-remove", Target: fmt.Sprintf("admin %d", admin), Day: now}
+}
+
+func roleChange(admin AdminID) Audit {
+	return Audit{Action: "admin-roles", Target: fmt.Sprintf("admin %d: made-up roles", admin), Day: now}
+}
+
+func passkeyAddition(admin AdminID, day time.Time) Audit {
+	return Audit{Admin: admin, Action: "passkey-add", Target: fmt.Sprintf("admin %d", admin), Day: day}
+}
+
+// failAuditEntries makes every later insert into the audit log fail.
+func failAuditEntries(t *testing.T, store *Store) {
+	t.Helper()
+	if _, err := store.database.Exec("CREATE TRIGGER audit_fails BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'made-up audit failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func expectLastAudit(t *testing.T, store *Store, want AuditEntry) {
+	t.Helper()
+	entries, err := store.AuditLog(context.Background(), 1)
+	if err != nil || len(entries) != 1 || entries[0] != want {
+		t.Errorf("audit log = %+v (%v), want %+v", entries, err, want)
+	}
+}
+
+func TestRemoveAdminRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
+	givenSignedInAdmin(t, store, "staying", "operator")
+
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "admin-remove", Target: fmt.Sprintf("admin %d", leaving)})
+}
+
+func TestRemoveAdminIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
+	givenSignedInAdmin(t, store, "staying", "operator")
+	failAuditEntries(t, store)
+
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err == nil {
+		t.Fatal("removed with no audit entry")
+	}
+
+	expectSignedIn(t, store, "leaving")
+	if admins, err := store.Admins(context.Background()); err != nil || len(admins) != 2 {
+		t.Errorf("admins = %+v (%v), want both", admins, err)
+	}
+	if passkeys, err := store.Passkeys(context.Background(), leaving); err != nil || len(passkeys) != 1 {
+		t.Errorf("passkeys = %+v (%v), want the one kept", passkeys, err)
+	}
+}
+
+func TestSetAdminRolesRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"operator", "guardian"}, false, roleChange(admin)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "admin-roles", Target: fmt.Sprintf("admin %d: made-up roles", admin)})
+}
+
+func TestSetAdminRolesIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	failAuditEntries(t, store)
+
+	if err := store.SetAdminRoles(context.Background(), admin, []string{"operator", "guardian"}, false, roleChange(admin)); err == nil {
+		t.Fatal("roles set with no audit entry")
+	}
+
+	expectSignedIn(t, store, "admin")
+	found, err := store.AdminByUserHandle(context.Background(), []byte("admin"))
+	if err != nil || !slices.Equal(found.Roles, []string{"operator"}) {
+		t.Errorf("admin = %+v (%v), want the roles unchanged", found, err)
+	}
+}
+
+func TestAddPasskeyRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+
+	if err := store.AddPasskey(context.Background(), admin, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(admin, now)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Made-up admin", Action: "passkey-add", Target: fmt.Sprintf("admin %d", admin)})
+}
+
+func TestAddPasskeyIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	failAuditEntries(t, store)
+
+	if err := store.AddPasskey(context.Background(), admin, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(admin, now)); err == nil {
+		t.Fatal("passkey added with no audit entry")
+	}
+
+	if passkeys, err := store.Passkeys(context.Background(), admin); err != nil || len(passkeys) != 1 {
+		t.Errorf("passkeys = %+v (%v), want only the first", passkeys, err)
+	}
+}
+
+func TestAddPasskeyForARemovedAdminRecordsNoAuditEntry(t *testing.T) {
+	store := openStore(t)
+	givenSignedInAdmin(t, store, "staying", "operator")
+	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
+	if err := store.RemoveAdmin(context.Background(), leaving, false, removal(leaving)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectError(t, store.AddPasskey(context.Background(), leaving, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(leaving, now)), ErrUnauthorised)
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "admin-remove", Target: fmt.Sprintf("admin %d", leaving)})
 }

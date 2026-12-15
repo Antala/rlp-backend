@@ -131,16 +131,13 @@ func (server *Server) finishAddPasskey(response http.ResponseWriter, request *ht
 		return
 	}
 
-	err = server.rows.AddPasskey(request.Context(), session.ID, created.ID, encoded, started.passkeyName, server.today())
+	added := store.Audit{Admin: session.ID, Action: "passkey-add", Target: adminTarget(session.ID), Day: server.today()}
+	err = server.rows.AddPasskey(request.Context(), session.ID, created.ID, encoded, started.passkeyName, added)
 	if errors.Is(err, store.ErrUnauthorised) {
 		writeJSONError(response, http.StatusUnauthorized, "signed_out", "You are signed out. Sign in again.")
 		return
 	}
 	if err != nil {
-		writeCeremonyFailure(response, err)
-		return
-	}
-	if err := server.audit(request.Context(), session.ID, "passkey-add", adminTarget(session.ID)); err != nil {
 		writeCeremonyFailure(response, err)
 		return
 	}
