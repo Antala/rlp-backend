@@ -34,6 +34,7 @@ var (
 	ErrSpeakerUnknown   = errors.New("store: speaker unknown")
 	ErrRecordingUnknown = errors.New("store: recording unknown")
 	ErrSpeakerWithdrawn = errors.New("store: speaker withdrawn")
+	ErrUnauthorised     = errors.New("store: unknown, used or expired credential")
 )
 
 type Store struct {
@@ -118,14 +119,4 @@ func inTransaction[T any](ctx context.Context, database *sql.DB, work func(*sql.
 
 func day(date time.Time) string {
 	return date.Format(time.DateOnly)
-}
-
-// CreateDevice records an enrolled device, which owns what it uploads from then on.
-func (store *Store) CreateDevice(ctx context.Context, label string, tokenHash []byte, today time.Time) (DeviceID, error) {
-	var device DeviceID
-	err := store.database.QueryRowContext(ctx,
-		"INSERT INTO devices (label, token_hash, created_on) VALUES (?, ?, ?) RETURNING id",
-		label, tokenHash, day(today),
-	).Scan(&device)
-	return device, err
 }

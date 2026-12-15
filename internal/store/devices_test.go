@@ -1,0 +1,100 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, 12, 15, 9, 30, 0, 0, time.UTC)
+
+func givenEnrolment(t *testing.T, store *Store, codeHash []byte, expiresAt time.Time) {
+	t.Helper()
+	if err := store.CreateEnrolment(context.Background(), "Phone 1", codeHash, expiresAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRedeemCreatesADeviceWithTheEnrolmentsLabel(t *testing.T) {
+	store := openStore(t)
+	givenEnrolment(t, store, []byte("code"), now.Add(time.Hour))
+
+	device, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE id = ? AND label = 'Phone 1' AND created_on = '2026-12-15'", device); labelled != 1 {
+		t.Error("no device with the enrolment's label and today's day")
+	}
+}
+
+func TestRedeemIsSingleUse(t *testing.T) {
+	store := openStore(t)
+	givenEnrolment(t, store, []byte("code"), now.Add(time.Hour))
+	if _, err := store.Redeem(context.Background(), []byte("code"), []byte("token 1"), now); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token 2"), now)
+
+	expectError(t, err, ErrUnauthorised)
+}
+
+func TestRedeemRefusesAnExpiredCode(t *testing.T) {
+	store := openStore(t)
+	givenEnrolment(t, store, []byte("code"), now)
+
+	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
+
+	expectError(t, err, ErrUnauthorised)
+	if left := count(t, store, "SELECT count(*) FROM enrolments"); left != 0 {
+		t.Errorf("%d enrolments left, want the expired one deleted", left)
+	}
+}
+
+func TestRedeemRefusesAnUnknownCode(t *testing.T) {
+	store := openStore(t)
+
+	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
+
+	expectError(t, err, ErrUnauthorised)
+}
+
+func TestAuthenticateFindsTheDeviceAndRecordsTheDay(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+
+	found, err := store.Authenticate(context.Background(), []byte("Phone 1"), today.AddDate(0, 0, 2))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found != device {
+		t.Errorf("device = %d, want %d", found, device)
+	}
+	if seen := count(t, store, "SELECT count(*) FROM devices WHERE id = ? AND last_seen_on = '2026-12-17'", device); seen != 1 {
+		t.Error("last-seen day not recorded")
+	}
+}
+
+func TestAuthenticateRefusesAnUnknownToken(t *testing.T) {
+	store := openStore(t)
+	createDevice(t, store, "Phone 1")
+
+	_, err := store.Authenticate(context.Background(), []byte("another"), today)
+
+	expectError(t, err, ErrUnauthorised)
+}
+
+func TestAuthenticateRefusesARevokedDevice(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	if err := store.RevokeDevice(context.Background(), device, today); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.Authenticate(context.Background(), []byte("Phone 1"), today)
+
+	expectError(t, err, ErrUnauthorised)
+}
