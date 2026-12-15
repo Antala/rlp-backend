@@ -1,0 +1,7 @@
+{{define "content"}}
+<p>Create a passkey on the device that will hold it, such as your phone or a second laptop. It signs in to this account, with your name and roles.</p>
+<p><label for="passkey-name">Name</label> <input id="passkey-name" name="name" maxlength="40" required placeholder="work laptop"></p>
+<p class="hint">1 to 40 characters, so you can tell your passkeys apart.</p>
+<button type="button" data-passkey="register" data-endpoint="/admin/passkeys/new" data-name-field="passkey-name">Create a passkey</button>
+<p id="passkey-status" role="status"></p>
+{{end}}

@@ -1,0 +1,12 @@
+{{define "content"}}
+<p>Each of these passkeys signs you in. Keep one on a second device, so that losing a device does not lock you out.</p>
+<table>
+<thead><tr><th scope="col">Name</th><th scope="col">Added</th></tr></thead>
+<tbody>
+{{range .Content}}<tr><th scope="row">{{.Name}}</th><td>{{.AddedOn}}</td></tr>
+{{end}}
+</tbody>
+</table>
+<p><a href="/admin/passkeys/new">Add a passkey</a></p>
+{{/* TODO: let an admin remove one of their own passkeys. */}}
+{{end}}

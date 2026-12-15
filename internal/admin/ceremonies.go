@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 const (
@@ -20,9 +22,12 @@ var errBusy = errors.New("admin: too many passkey ceremonies in progress")
 type ceremony struct {
 	session webauthn.SessionData
 	expires time.Time
-	// inviteHash and userHandle are set for a registration only.
+	// inviteHash and userHandle are set for accepting an invitation only.
 	inviteHash []byte
 	userHandle []byte
+	// admin is set for a ceremony a signed-in admin began, and passkeyName for one that adds a passkey.
+	admin       store.AdminID
+	passkeyName string
 }
 
 // ceremonies holds each ceremony in progress by its challenge, so each challenge is answered at most once.

@@ -1,4 +1,5 @@
 // Run the passkey ceremonies for buttons marked data-passkey="register" or "sign-in".
+// A button with data-name-field sends that field's value as the name of the passkey it registers.
 // The server sends WebAuthn options as JSON with base64url binary fields, and takes the browser's answer the same way.
 "use strict";
 
@@ -33,8 +34,8 @@ function credentialDescriptors(descriptors) {
   return (descriptors || []).map((descriptor) => ({ ...descriptor, id: decode(descriptor.id) }));
 }
 
-async function register(endpoint) {
-  const options = (await post(endpoint + "/begin", {})).publicKey;
+async function register(endpoint, begin) {
+  const options = (await post(endpoint + "/begin", begin)).publicKey;
   options.challenge = decode(options.challenge);
   options.user.id = decode(options.user.id);
   options.excludeCredentials = credentialDescriptors(options.excludeCredentials);
@@ -85,10 +86,15 @@ for (const button of document.querySelectorAll("[data-passkey]")) {
       status.textContent = "This browser does not support passkeys.";
       return;
     }
+    const nameField = button.dataset.nameField && document.getElementById(button.dataset.nameField);
+    if (nameField && !nameField.reportValidity()) {
+      return;
+    }
+    const begin = nameField ? { name: nameField.value } : {};
     button.disabled = true;
     status.textContent = "Waiting for your passkey…";
     try {
-      const answer = await ceremonies[button.dataset.passkey](button.dataset.endpoint);
+      const answer = await ceremonies[button.dataset.passkey](button.dataset.endpoint, begin);
       window.location.assign(answer.location);
     } catch (error) {
       status.textContent = error.message;
