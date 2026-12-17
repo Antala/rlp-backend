@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -108,5 +109,73 @@ func TestWithdrawalLeavesNoTextInTheOpenDatabase(t *testing.T) {
 				expectNoText(t, path, text)
 			})
 		}
+	}
+}
+
+// holdReader keeps a read transaction open on the database at path, which stops the log from being emptied, until the returned function is called.
+func holdReader(t *testing.T, path string) (release func()) {
+	t.Helper()
+	database, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transaction, err := database.Begin()
+	if err != nil {
+		database.Close()
+		t.Fatal(err)
+	}
+	var devices int
+	if err := transaction.QueryRow("SELECT count(*) FROM devices").Scan(&devices); err != nil {
+		transaction.Rollback()
+		database.Close()
+		t.Fatal(err)
+	}
+	return func() {
+		transaction.Rollback()
+		database.Close()
+	}
+}
+
+func TestWithdrawalSucceedsWhileAReaderHoldsTheLog(t *testing.T) {
+	for name, withdraw := range withdrawals {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "rlp.sqlite")
+			store, err := Open(context.Background(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { store.Close() })
+			device := createDevice(t, store, "Phone 1")
+			speaker, text := givenText(t, store, device)
+			release := holdReader(t, path)
+
+			err = withdraw(store, device, speaker)
+			release()
+			if err != nil {
+				t.Fatalf("withdrawal failed: %v", err)
+			}
+
+			if err := store.EmptyLog(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			expectNoText(t, path, text)
+		})
+	}
+}
+
+func TestEmptyLogFailsWhileAReaderHoldsTheLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	createDevice(t, store, "Phone 1")
+	release := holdReader(t, path)
+	defer release()
+
+	if err := store.EmptyLog(context.Background()); err == nil {
+		t.Error("emptied the log while a reader held it")
 	}
 }

@@ -17,9 +17,10 @@ import (
 	"github.com/Antala/rlp-backend/internal/backup"
 	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/reconcile"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
-// serve runs the device API and the dashboard until ctx ends, reconciling the blob store and deleting expired join codes at the start and every hour, and backing up the database at the start and every day.
+// serve runs the device API and the dashboard until ctx ends, reconciling the blob store, deleting expired join codes and emptying the database's log at the start and every hour, and backing up the database at the start and every day.
 // The dashboard listens on its own address, so an operator can keep it off the public internet, unless both addresses are the same.
 func serve(ctx context.Context, arguments []string, getenv func(string) string, logOutput io.Writer) error {
 	if err := parseFlags(flag.NewFlagSet("serve", flag.ContinueOnError), arguments); err != nil {
@@ -89,6 +90,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	hourly := time.NewTicker(time.Hour)
 	defer hourly.Stop()
 	background.Go(func() { deleteExpiredEnrolmentsOnTick(ctx, rows, hourly.C, logger) })
+	emptying := time.NewTicker(time.Hour)
+	defer emptying.Stop()
+	background.Go(func() { emptyLogOnTick(ctx, rows, emptying.C, logger) })
 
 	handlers := map[string]http.Handler{address: deviceAPI, adminAddress: dashboardHandler}
 	if address == adminAddress {
@@ -168,6 +172,23 @@ func reconcileHourly(ctx context.Context, handler *api.Server, logger *slog.Logg
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+	}
+}
+
+// emptyLogOnTick empties the database's log on each tick, which a withdrawal could not do while a reader held the log.
+func emptyLogOnTick(ctx context.Context, rows *store.Store, ticks <-chan time.Time, logger *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, open := <-ticks:
+			if !open {
+				return
+			}
+		}
+		if err := rows.EmptyLog(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("emptying the database log failed")
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -122,5 +123,36 @@ func TestServeClearsTextDeletedBeforeItStarted(t *testing.T) {
 		if holds(t, file, text) {
 			t.Errorf("%s holds the deleted text", filepath.Base(file))
 		}
+	}
+}
+
+func TestEachTickEmptiesTheLog(t *testing.T) {
+	env := newEnvironment(t)
+	path := filepath.Join(env["RLP_DATA"], "rlp.sqlite")
+	rows, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if _, err := rows.CreateDevice(context.Background(), "Phone 1", []byte("made-up token"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ticks := make(chan time.Time, 1)
+	done := make(chan struct{})
+	go func() {
+		emptyLogOnTick(context.Background(), rows, ticks, slog.New(slog.DiscardHandler))
+		close(done)
+	}()
+
+	ticks <- time.Now()
+	close(ticks)
+	<-done
+
+	info, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 0 {
+		t.Errorf("log holds %d bytes, want none", info.Size())
 	}
 }

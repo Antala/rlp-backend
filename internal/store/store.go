@@ -107,7 +107,7 @@ func (store *Store) Close() error {
 }
 
 // ClearFreeSpace rewrites the database without its free pages and empties its log, so that neither file holds a row deleted earlier.
-// It fails while another process is reading the database.
+// It fails when a reader outlasts the busy timeout.
 func (store *Store) ClearFreeSpace(ctx context.Context) error {
 	if _, err := store.database.ExecContext(ctx, "VACUUM"); err != nil {
 		return err
@@ -139,6 +139,12 @@ func Checkpoint(ctx context.Context, path string) error {
 	return database.Close()
 }
 
+// EmptyLog moves the write-ahead log into the database file and truncates the log.
+// It fails when a reader outlasts the busy timeout.
+func (store *Store) EmptyLog(ctx context.Context) error {
+	return emptyLog(ctx, store.database)
+}
+
 // emptyLog moves the write-ahead log into the database file and truncates the log.
 func emptyLog(ctx context.Context, database *sql.DB) error {
 	var busy, logged, moved int
@@ -168,13 +174,14 @@ func inTransaction[T any](ctx context.Context, database *sql.DB, work func(*sql.
 }
 
 // inWithdrawal runs work as inTransaction does, then empties the log, whose earlier pages still hold the rows work deleted.
-// An error after the commit leaves the withdrawal done.
+// A log that a reader keeps from emptying waits for the next EmptyLog, so that the committed withdrawal still succeeds.
 func inWithdrawal[T any](ctx context.Context, database *sql.DB, work func(*sql.Tx) (T, error)) (T, error) {
 	result, err := inTransaction(ctx, database, work)
 	if err != nil {
 		return result, err
 	}
-	return result, emptyLog(ctx, database)
+	emptyLog(ctx, database)
+	return result, nil
 }
 
 func day(date time.Time) string {
