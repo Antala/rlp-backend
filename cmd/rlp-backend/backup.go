@@ -75,6 +75,12 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 		return listBackups(ctx, blobs)
 	}
 	day := flags.Arg(0)
+	held, err := lockDataDirectory(directory)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+
 	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
 		return err
 	}

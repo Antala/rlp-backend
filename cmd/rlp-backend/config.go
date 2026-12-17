@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/lock"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -78,6 +80,15 @@ func openData(ctx context.Context, getenv func(string) string) (*store.Store, bl
 		return nil, nil, err
 	}
 	return rows, blobs, nil
+}
+
+// lockDataDirectory keeps any other serve or restore out of directory until the returned closer is closed.
+func lockDataDirectory(directory string) (io.Closer, error) {
+	held, err := lock.Take(filepath.Join(directory, "rlp.lock"))
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errors.New("RLP_DATA is in use by another serve or restore")
+	}
+	return held, err
 }
 
 func databasePath(directory string) string {

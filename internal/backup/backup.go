@@ -108,7 +108,8 @@ func Days(ctx context.Context, blobs blob.Store) ([]string, error) {
 }
 
 // Restore replaces the database at path with the backup of day, a date such as 2026-12-14, discarding the database's write-ahead log.
-// Nothing may have the database open. The restored database holds no withdrawal made after its day until they are replayed.
+// Nothing may have the database open, and nothing else may restore it or delete restored copies until Restore returns.
+// The restored database holds no withdrawal made after its day until they are replayed.
 // prepare is given the path of the restored copy before it replaces the database, and must close it before returning;
 // when it fails, the database is left as it was.
 func Restore(ctx context.Context, blobs blob.Store, day string, path string, prepare func(ctx context.Context, restored string) error) error {
@@ -146,7 +147,6 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 		return err
 	}
 	// Opening a copy that something else deleted creates an empty database in its place.
-	// TODO(#19): hold a lock in the data directory for the whole restore, so that nothing can replace the copy between this check and the rename.
 	prepared, err := os.Stat(temporary.Name())
 	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(written, prepared) {
 		return ErrCopyReplaced
