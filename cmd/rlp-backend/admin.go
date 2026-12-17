@@ -18,11 +18,15 @@ import (
 // adminCommand runs an admin subcommand. Inviting is the only way to make an admin.
 func adminCommand(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
 	if len(arguments) == 0 {
-		return fmt.Errorf("%w: the admin commands are invite, list, remove and roles", errUsage)
+		return fmt.Errorf("%w: the admin commands are invite, invites, revoke-invite, list, remove and roles", errUsage)
 	}
 	switch arguments[0] {
 	case "invite":
 		return adminInvite(ctx, arguments[1:], getenv, output)
+	case "invites":
+		return adminInvites(ctx, arguments[1:], getenv, output)
+	case "revoke-invite":
+		return adminRevokeInvite(ctx, arguments[1:], getenv, output)
 	case "list":
 		return adminList(ctx, arguments[1:], getenv, output)
 	case "remove":
@@ -30,7 +34,7 @@ func adminCommand(ctx context.Context, arguments []string, getenv func(string) s
 	case "roles":
 		return adminRoles(ctx, arguments[1:], getenv, output)
 	default:
-		return fmt.Errorf("%w: the admin commands are invite, list, remove and roles", errUsage)
+		return fmt.Errorf("%w: the admin commands are invite, invites, revoke-invite, list, remove and roles", errUsage)
 	}
 }
 
@@ -63,6 +67,51 @@ func adminInvite(ctx context.Context, arguments []string, getenv func(string) st
 		return err
 	}
 	_, err = fmt.Fprintln(output, invitation)
+	return err
+}
+
+func adminInvites(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
+	if err := parseFlags(flag.NewFlagSet("admin invites", flag.ContinueOnError), arguments); err != nil {
+		return err
+	}
+	rows, _, err := openData(ctx, getenv)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	invites, err := rows.OpenInvites(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "INVITE\tNAME\tROLES\tINVITED")
+	for _, listed := range invites {
+		fmt.Fprintf(table, "%d\t%s\t%s\t%s\n", listed.ID, listed.Name, strings.Join(listed.Roles, ","), listed.InvitedOn)
+	}
+	return table.Flush()
+}
+
+func adminRevokeInvite(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
+	flags := flag.NewFlagSet("admin revoke-invite", flag.ContinueOnError)
+	id := flags.Int64("id", 0, "the invitation's number, as admin invites shows it")
+	if err := parseFlags(flags, arguments); err != nil {
+		return err
+	}
+	if *id <= 0 {
+		return fmt.Errorf("%w: give the invitation's number with --id, as admin invites shows it", errUsage)
+	}
+	rows, _, err := openData(ctx, getenv)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	name, err := admin.RevokeInvite(ctx, rows, store.InviteID(*id), time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "revoked invitation %d for %s\n", *id, name)
 	return err
 }
 

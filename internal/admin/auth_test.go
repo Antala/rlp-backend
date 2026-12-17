@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -235,4 +236,24 @@ func TestAuthInviteRefusesAPasskeyMadeForAnotherInvite(t *testing.T) {
 	response := f.postJSON(t, "/admin/invite/"+second+"/finish", passkey.create(t, options.Body.Bytes()))
 
 	expectStatus(t, response, http.StatusUnauthorized)
+}
+
+func TestAuthRevokedInviteIsRefusedAtEveryStep(t *testing.T) {
+	f := newFixture(t)
+	invite := f.invite(t, RoleOperator)
+	options := f.postJSON(t, "/admin/invite/"+invite+"/begin", nil)
+	expectStatus(t, options, http.StatusOK)
+	invites, err := f.rows.OpenInvites(context.Background(), f.clock.Now())
+	if err != nil || len(invites) != 1 {
+		t.Fatalf("invites = %+v (%v), want one", invites, err)
+	}
+
+	if _, err := RevokeInvite(context.Background(), f.rows, invites[0].ID, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	expectStatus(t, f.get(t, "/admin/invite/"+invite, ""), http.StatusNotFound)
+	expectStatus(t, f.postJSON(t, "/admin/invite/"+invite+"/begin", nil), http.StatusNotFound)
+	passkey := newAuthenticator(t, origin, "localhost")
+	expectStatus(t, f.postJSON(t, "/admin/invite/"+invite+"/finish", passkey.create(t, options.Body.Bytes())), http.StatusNotFound)
 }

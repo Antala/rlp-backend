@@ -37,7 +37,7 @@ You are now signed in. A passkey works only at the address it was made for, so a
 
 **Keep a second passkey.** If your only passkey is lost, you cannot sign in. Add a second one on another device straight away, as [Add a second passkey](#add-a-second-passkey) describes.
 
-If the page says "Invitation not found", the link has been used or is more than 24 hours old: ask whoever runs the server for a new one.
+If the page says "Invitation not found", the link has been used, was revoked or is more than 24 hours old: ask whoever runs the server for a new one.
 
 ### Sign in and out
 
@@ -165,7 +165,7 @@ An entry cannot be changed or deleted. To correct one, record a new entry that s
 
 ## Audit log: data steward and privacy officer
 
-Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations, admin removals and role changes, join codes, withdrawals and restores made on the server's command line. The page shows the latest 500, newest first.
+Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations and their revocations, admin removals and role changes, join codes, withdrawals and restores made on the server's command line. The page shows the latest 500, newest first.
 
 ![The Audit log, listing actions by day](images/dashboard-audit.png)
 
