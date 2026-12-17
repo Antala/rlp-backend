@@ -56,7 +56,7 @@ func backUpDaily(ctx context.Context, rows *store.Store, blobs blob.Store, direc
 	}
 }
 
-// restore replaces the database with a day's backup, then replays the withdrawals made since, before anything can serve it.
+// restore replays the withdrawals made since a day's backup on a copy of it, then puts that copy in place of the database.
 func restore(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -75,8 +75,26 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 		return listBackups(ctx, blobs)
 	}
 	day := flags.Arg(0)
+	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
+		return err
+	}
 
-	err = backup.Restore(ctx, blobs, day, databasePath(directory))
+	// Replay and record on the restored copy, so that a restore that fails leaves the database as it was.
+	var replayed int
+	prepare := func(ctx context.Context, restored string) error {
+		rows, err := store.Open(ctx, restored)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		today := time.Now().UTC()
+		replayed, err = reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
+		if err != nil {
+			return err
+		}
+		return rows.AppendAudit(ctx, 0, "database-restore", day, today)
+	}
+	err = backup.Restore(ctx, blobs, day, databasePath(directory), prepare)
 	if errors.Is(err, backup.ErrNoBackup) {
 		return fmt.Errorf("no backup for %q", day)
 	}
@@ -89,19 +107,11 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	}
 	defer rows.Close()
 
-	today := time.Now().UTC()
-	replayed, err := reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
-	if err != nil {
-		return err
-	}
-	if err := rows.AppendAudit(ctx, 0, "database-restore", day, today); err != nil {
-		return err
-	}
-	// A running server's hourly reconcile finishes any deletion that fails here.
+	// The server finishes any deletion that fails here when it next starts.
 	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "restored %s, then replayed %d withdrawal(s) made since\n", day, replayed)
+	_, err = fmt.Fprintf(output, "replayed %d withdrawal(s) made since %s, then restored it\n", replayed, day)
 	return err
 }
 

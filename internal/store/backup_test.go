@@ -11,7 +11,7 @@ func TestCopyToWritesAConsistentCopyOfEveryRow(t *testing.T) {
 	device := createDevice(t, store, "Phone 1")
 	speaker, _ := seed(t, store, device)
 	withdrawn, _ := seed(t, store, device)
-	withdrawSpeaker(t, store, withdrawn.Speaker)
+	officerWithdraws(t, store, withdrawn.Speaker)
 	path := filepath.Join(t.TempDir(), "copy.sqlite")
 
 	if err := store.CopyTo(context.Background(), path); err != nil {

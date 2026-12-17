@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 )
 
 var ErrSnapshotUnknown = errors.New("store: no such snapshot")
@@ -112,9 +111,16 @@ func (store *Store) Devices(ctx context.Context) ([]Device, error) {
 	})
 }
 
-func (store *Store) RelabelDevice(ctx context.Context, device DeviceID, label string) error {
-	result, err := store.database.ExecContext(ctx, "UPDATE devices SET label = ? WHERE id = ?", label, device)
-	return expectOneRow(result, err, ErrDeviceUnknown)
+// RelabelDevice renames a device and records the audit entry with it. It fails with ErrDeviceUnknown when there is no such device.
+func (store *Store) RelabelDevice(ctx context.Context, device DeviceID, label string, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx, "UPDATE devices SET label = ? WHERE id = ?", label, device)
+		if err := expectOneRow(result, err, ErrDeviceUnknown); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }
 
 // Withdrawal is how far a withdrawal has gone: the server's own copies, the snapshots holding the speaker, and the backups.
@@ -172,10 +178,16 @@ func (store *Store) Snapshots(ctx context.Context) ([]Snapshot, error) {
 	})
 }
 
-// MarkSnapshotDestroyed records the day a snapshot was destroyed. A snapshot already marked keeps its first day.
-func (store *Store) MarkSnapshotDestroyed(ctx context.Context, id int64, today time.Time) error {
-	result, err := store.database.ExecContext(ctx, "UPDATE snapshots SET destroyed_on = coalesce(destroyed_on, ?) WHERE id = ?", day(today), id)
-	return expectOneRow(result, err, ErrSnapshotUnknown)
+// MarkSnapshotDestroyed records the audit's day as the day a snapshot was destroyed, and the audit entry with it. A snapshot already marked keeps its first day.
+func (store *Store) MarkSnapshotDestroyed(ctx context.Context, id int64, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx, "UPDATE snapshots SET destroyed_on = coalesce(destroyed_on, ?) WHERE id = ?", day(audit.Day), id)
+		if err := expectOneRow(result, err, ErrSnapshotUnknown); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }
 
 func expectOneRow(result sql.Result, err, none error) error {

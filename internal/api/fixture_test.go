@@ -79,7 +79,7 @@ func (f *fixture) device(t *testing.T) string {
 func (f *fixture) enrolment(t *testing.T) string {
 	t.Helper()
 	code := credential.NewEnrolmentCode()
-	if err := f.rows.CreateEnrolment(context.Background(), "Phone", credential.Hash(code), start.Add(time.Hour)); err != nil {
+	if err := f.rows.CreateEnrolment(context.Background(), "Phone", credential.Hash(code), start.Add(time.Hour), store.Audit{Action: "device-enrol", Target: "Phone", Day: start}); err != nil {
 		t.Fatal(err)
 	}
 	return code

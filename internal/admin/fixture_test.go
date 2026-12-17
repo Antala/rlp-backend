@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +45,7 @@ func (c *clock) Advance(duration time.Duration) {
 
 type fixture struct {
 	rows   *store.Store
+	path   string
 	clock  *clock
 	log    *bytes.Buffer
 	server *Server
@@ -54,13 +56,14 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	rows, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "rlp.sqlite"))
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	rows, err := store.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { rows.Close() })
 
-	f := &fixture{rows: rows, clock: &clock{now: start}, log: &bytes.Buffer{}}
+	f := &fixture{rows: rows, path: path, clock: &clock{now: start}, log: &bytes.Buffer{}}
 	f.restart(t)
 	return f
 }
@@ -201,4 +204,17 @@ func sessionFrom(t *testing.T, response *httptest.ResponseRecorder) string {
 	}
 	t.Fatalf("no session cookie in %v", response.Header())
 	return ""
+}
+
+// failAuditEntries makes every later insert into the audit log fail.
+func (f *fixture) failAuditEntries(t *testing.T) {
+	t.Helper()
+	database, err := sql.Open("sqlite", "file:"+f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Exec("CREATE TRIGGER audit_fails BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'made-up audit failure'); END"); err != nil {
+		t.Fatal(err)
+	}
 }

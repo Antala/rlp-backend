@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,4 +161,126 @@ func TestServeTakesABackupOnStarting(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Error("no backup for today")
+}
+
+func TestRestoreThatCannotBeRecordedLeavesTheDatabase(t *testing.T) {
+	env := newEnvironment(t)
+	speaker := givenHeldSpeaker(t, env)
+	failAuditEntries(t, env, true)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	failAuditEntries(t, env, false)
+	if status, _, errorOutput := runCommand(t, env, "withdraw", speaker); status != 0 {
+		t.Fatalf("withdraw: status %d: %s", status, errorOutput)
+	}
+
+	status, _, _ := runCommand(t, env, "restore", today())
+
+	if status == 0 {
+		t.Fatal("restore succeeded, want it refused")
+	}
+	if actions := auditActions(t, env); !slices.Equal(actions, []string{"speaker-withdraw"}) {
+		t.Errorf("audit log = %v, want the database as it was before the restore", actions)
+	}
+}
+
+func TestRestoreIsRecorded(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+
+	if status, _, errorOutput := runCommand(t, env, "restore", today()); status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+
+	if actions := auditActions(t, env); !slices.Equal(actions, []string{"database-restore"}) {
+		t.Errorf("audit log = %v, want the restore", actions)
+	}
+}
+
+// failAuditEntries makes every insert into the audit log fail, or lets them succeed again.
+func failAuditEntries(t *testing.T, env environment, fail bool) {
+	t.Helper()
+	database, err := sql.Open("sqlite", "file:"+filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	statement := "DROP TRIGGER audit_fails"
+	if fail {
+		statement = "CREATE TRIGGER audit_fails BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'made-up audit failure'); END"
+	}
+	if _, err := database.Exec(statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// auditActions lists the audit log's actions, newest first.
+func auditActions(t *testing.T, env environment) []string {
+	t.Helper()
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	entries, err := rows.AuditLog(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, entry := range entries {
+		actions = append(actions, entry.Action)
+	}
+	return actions
+}
+
+// givenInterruptedRestore leaves the files a restore killed part-way would, and returns their paths.
+func givenInterruptedRestore(t *testing.T, env environment) []string {
+	t.Helper()
+	var paths []string
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		path := filepath.Join(env["RLP_DATA"], ".restore-123.sqlite"+suffix)
+		if err := os.WriteFile(path, []byte("made-up copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func expectRemoved(t *testing.T, paths []string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s kept: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+func TestServeRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
+	env := newEnvironment(t)
+	if err := os.MkdirAll(env["RLP_DATA"], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	leftovers := givenInterruptedRestore(t, env)
+
+	startServe(t, env)
+
+	expectRemoved(t, leftovers)
+}
+
+func TestRestoreRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	leftovers := givenInterruptedRestore(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "restore", today()); status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+
+	expectRemoved(t, leftovers)
 }

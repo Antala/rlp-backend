@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Antala/rlp-backend/internal/record"
 	"github.com/Antala/rlp-backend/internal/recordtest"
@@ -76,7 +78,7 @@ func TestDevicesListsEachWithWhatItOwns(t *testing.T) {
 	second := createDevice(t, store, "Phone 2")
 	seed(t, store, first)
 	seed(t, store, first)
-	if err := store.RevokeDevice(context.Background(), second, today); err != nil {
+	if err := store.RevokeDevice(context.Background(), second, deviceRevocation(second)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,14 +100,65 @@ func TestRelabelDevice(t *testing.T) {
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
 
-	if err := store.RelabelDevice(context.Background(), device, "Phone 9"); err != nil {
+	if err := store.RelabelDevice(context.Background(), device, "Phone 9", relabelling(device)); err != nil {
 		t.Fatal(err)
 	}
 
 	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE label = 'Phone 9'"); labelled != 1 {
 		t.Error("label not changed")
 	}
-	expectError(t, store.RelabelDevice(context.Background(), 42, "Phone 9"), ErrDeviceUnknown)
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-label", Target: fmt.Sprintf("%d", device)})
+	expectError(t, store.RelabelDevice(context.Background(), 42, "Phone 9", relabelling(42)), ErrDeviceUnknown)
+	if entries := count(t, store, "SELECT count(*) FROM audit_log"); entries != 1 {
+		t.Errorf("%d audit entries, want only the relabelling", entries)
+	}
+}
+
+func relabelling(device DeviceID) Audit {
+	return Audit{Action: "device-label", Target: fmt.Sprintf("%d", device), Day: today}
+}
+
+func deviceRevocation(device DeviceID) Audit {
+	return Audit{Action: "device-revoke", Target: fmt.Sprintf("%d", device), Day: today}
+}
+
+func TestRelabelDeviceIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	failAuditEntries(t, store)
+
+	if err := store.RelabelDevice(context.Background(), device, "Phone 9", relabelling(device)); err == nil {
+		t.Fatal("relabelled with no audit entry")
+	}
+
+	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE label = 'Phone 1'"); labelled != 1 {
+		t.Error("label changed")
+	}
+}
+
+func TestRevokeDeviceRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-revoke", Target: fmt.Sprintf("%d", device)})
+}
+
+func TestRevokeDeviceIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	failAuditEntries(t, store)
+
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err == nil {
+		t.Fatal("revoked with no audit entry")
+	}
+
+	if found, err := store.Authenticate(context.Background(), []byte("Phone 1"), today); err != nil || found != device {
+		t.Errorf("device %d (%v), want %d still authenticating", found, err, device)
+	}
 }
 
 // Withdrawals are newest first.
@@ -119,12 +172,12 @@ func TestWithdrawalsShowWhatIsLeftToDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
 		t.Fatal(err)
 	}
-	withdrawSpeaker(t, store, speaker.Speaker)
+	officerWithdraws(t, store, speaker.Speaker)
 	unseen := recordtest.SpeakerID()
-	withdrawSpeaker(t, store, unseen)
+	officerWithdraws(t, store, unseen)
 
 	withdrawals, err := store.Withdrawals(context.Background())
 
@@ -145,10 +198,10 @@ func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
 	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID(), recordtest.SpeakerID()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today.AddDate(0, 0, 1)); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today.AddDate(0, 0, 1))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,7 +213,43 @@ func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
 	if !slices.Equal(snapshots, []Snapshot{{ID: 1, TakenOn: "2026-12-15", DestroyedOn: "2026-12-15", Speakers: 2}}) {
 		t.Errorf("snapshots = %+v", snapshots)
 	}
-	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, today), ErrSnapshotUnknown)
+	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, snapshotDestruction(2, today)), ErrSnapshotUnknown)
+	if entries := count(t, store, "SELECT count(*) FROM audit_log"); entries != 2 {
+		t.Errorf("%d audit entries, want one for each marking of the known snapshot", entries)
+	}
+}
+
+func snapshotDestruction(id int64, day time.Time) Audit {
+	return Audit{Action: "snapshot-destroyed", Target: fmt.Sprintf("%d", id), Day: day}
+}
+
+func TestMarkSnapshotDestroyedRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID()}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "snapshot-destroyed", Target: "1"})
+}
+
+func TestMarkSnapshotDestroyedIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID()}); err != nil {
+		t.Fatal(err)
+	}
+	failAuditEntries(t, store)
+
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err == nil {
+		t.Fatal("marked destroyed with no audit entry")
+	}
+
+	if destroyed := count(t, store, "SELECT count(*) FROM snapshots WHERE destroyed_on IS NOT NULL"); destroyed != 0 {
+		t.Error("snapshot marked destroyed")
+	}
 }
 
 func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {
@@ -181,4 +270,32 @@ func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 2, 4}, {"share", 1, 2}, {"training", 1, 2}})
+}
+
+func TestRevokeDeviceRefusesAnUnknownDeviceAndRecordsNothing(t *testing.T) {
+	store := openStore(t)
+
+	err := store.RevokeDevice(context.Background(), 42, deviceRevocation(42))
+
+	expectError(t, err, ErrDeviceUnknown)
+	if entries, err := store.AuditLog(context.Background(), 1); err != nil || len(entries) != 0 {
+		t.Errorf("audit log = %+v (%v), want empty", entries, err)
+	}
+}
+
+func TestRevokingARevokedDeviceKeepsItsFirstDay(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err != nil {
+		t.Fatal(err)
+	}
+	later := Audit{Action: "device-revoke", Target: fmt.Sprintf("%d", device), Day: today.AddDate(0, 0, 1)}
+
+	if err := store.RevokeDevice(context.Background(), device, later); err != nil {
+		t.Fatalf("revoking again: %v, want it quietly accepted", err)
+	}
+	devices, err := store.Devices(context.Background())
+	if err != nil || len(devices) != 1 || devices[0].RevokedOn != day(today) {
+		t.Errorf("devices = %+v (%v), want revoked on %s", devices, err, day(today))
+	}
 }

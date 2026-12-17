@@ -58,14 +58,18 @@ type Breach struct {
 	Summary    string
 }
 
-// RecordBreach adds a breach, noticed on a YYYY-MM-DD day, to the append-only breach log, and returns its number.
-func (store *Store) RecordBreach(ctx context.Context, admin AdminID, noticedOn, summary string, today time.Time) (int64, error) {
-	var id int64
-	err := store.database.QueryRowContext(ctx,
-		"INSERT INTO breaches (noticed_on, recorded_on, admin_id, summary) VALUES (?, ?, ?, ?) RETURNING id",
-		noticedOn, day(today), admin, summary,
-	).Scan(&id)
-	return id, err
+// RecordBreach adds a breach, noticed on a YYYY-MM-DD day, to the append-only breach log, records audit's entry for it with it, and returns its number.
+func (store *Store) RecordBreach(ctx context.Context, admin AdminID, noticedOn, summary string, today time.Time, audit func(breach int64) Audit) (int64, error) {
+	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (int64, error) {
+		var id int64
+		if err := transaction.QueryRowContext(ctx,
+			"INSERT INTO breaches (noticed_on, recorded_on, admin_id, summary) VALUES (?, ?, ?, ?) RETURNING id",
+			noticedOn, day(today), admin, summary,
+		).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, appendAudit(ctx, transaction, audit(id))
+	})
 }
 
 // Breaches lists every breach, newest first.

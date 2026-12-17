@@ -402,10 +402,10 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.rows.MarkSnapshotDestroyed(context.Background(), 2, start); err != nil {
+	if err := f.rows.MarkSnapshotDestroyed(context.Background(), 2, store.Audit{Action: "snapshot-destroyed", Target: "2", Day: start}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, start); err != nil {
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, store.Audit{Action: "speaker-withdraw", Target: speaker.Speaker, Day: start}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -419,7 +419,7 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 func TestWithdrawalsPageShowsCompletion(t *testing.T) {
 	f := newFixture(t)
 	speaker := recordtest.SpeakerID()
-	if err := f.rows.WithdrawSpeaker(context.Background(), speaker, start.AddDate(0, 0, -31)); err != nil {
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker, store.Audit{Action: "speaker-withdraw", Target: speaker, Day: start.AddDate(0, 0, -31)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -525,4 +525,26 @@ func TestAuditPageListsActions(t *testing.T) {
 	response := f.get(t, "/admin/audit", session)
 
 	expectRow(t, response.Body.String(), "2026-12-15", "Made-up Admin", "speaker-withdraw", "spk-0a0b0c")
+}
+
+func TestDevicesRevokeOfAnUnknownDeviceIsNotFound(t *testing.T) {
+	f := newFixture(t)
+
+	response := f.post(t, "/admin/devices/9/revoke", f.signIn(t, RoleOperator), nil)
+
+	expectStatus(t, response, http.StatusNotFound)
+}
+
+func TestDevicesRevokeThatCannotBeAuditedFailsAndLeavesTheDevice(t *testing.T) {
+	f := newFixture(t)
+	_, token := f.givenDevice(t, "Phone 1")
+	session := f.signIn(t, RoleOperator)
+	f.failAuditEntries(t)
+
+	response := f.post(t, "/admin/devices/1/revoke", session, nil)
+
+	expectStatus(t, response, http.StatusInternalServerError)
+	if _, err := f.rows.Authenticate(context.Background(), credential.Hash(token), start); err != nil {
+		t.Errorf("token after a refused revoke: %v, want it still authenticating", err)
+	}
 }

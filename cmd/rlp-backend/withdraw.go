@@ -10,6 +10,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/reconcile"
 	"github.com/Antala/rlp-backend/internal/record"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 // withdraw withdraws a speaker on a privacy officer's word, deleting what the server holds from them, as the dashboard's withdrawal does.
@@ -29,11 +30,7 @@ func withdraw(ctx context.Context, arguments []string, getenv func(string) strin
 	}
 	defer rows.Close()
 
-	today := time.Now().UTC()
-	if err := rows.WithdrawSpeaker(ctx, speaker, today); err != nil {
-		return err
-	}
-	if err := rows.AppendAudit(ctx, 0, "speaker-withdraw", speaker, today); err != nil {
+	if err := rows.WithdrawSpeaker(ctx, speaker, store.Audit{Action: "speaker-withdraw", Target: speaker, Day: time.Now().UTC()}); err != nil {
 		return err
 	}
 	// A running server's hourly reconcile finishes whatever fails here.

@@ -204,8 +204,3 @@ func (server *Server) sessionCeremony(handler sessionHandler) http.HandlerFunc {
 func (server *Server) today() time.Time {
 	return server.now().UTC()
 }
-
-// audit records an admin's action. A failure to record it fails the request, so no action goes unrecorded silently.
-func (server *Server) audit(ctx context.Context, admin store.AdminID, action, target string) error {
-	return server.rows.AppendAudit(ctx, admin, action, target, server.today())
-}

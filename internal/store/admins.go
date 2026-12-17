@@ -122,7 +122,11 @@ func readAdmin(ctx context.Context, database querier, column string, value any) 
 
 // UpdatePasskey stores a passkey's credential again after a sign-in has changed its counter or flags.
 func (store *Store) UpdatePasskey(ctx context.Context, credentialID, credential []byte) error {
-	_, err := store.database.ExecContext(ctx, "UPDATE passkeys SET credential = ? WHERE credential_id = ?", string(credential), credentialID)
+	return updatePasskey(ctx, store.database, credentialID, credential)
+}
+
+func updatePasskey(ctx context.Context, database querier, credentialID, credential []byte) error {
+	_, err := database.ExecContext(ctx, "UPDATE passkeys SET credential = ? WHERE credential_id = ?", string(credential), credentialID)
 	return err
 }
 
@@ -168,9 +172,27 @@ func (store *Store) AddPasskey(ctx context.Context, admin AdminID, credentialID,
 	return err
 }
 
+// SignIn stores a passkey's credential again after a sign-in has changed its counter or flags, records a session for admin, and records the audit entry with them.
+func (store *Store) SignIn(ctx context.Context, credentialID, credential, tokenHash []byte, admin AdminID, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		if err := updatePasskey(ctx, transaction, credentialID, credential); err != nil {
+			return struct{}{}, err
+		}
+		if err := createSession(ctx, transaction, tokenHash, admin); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
+}
+
 // CreateSession records a session, which lasts until it is deleted.
 func (store *Store) CreateSession(ctx context.Context, tokenHash []byte, admin AdminID) error {
-	_, err := store.database.ExecContext(ctx, "INSERT INTO admin_sessions (token_hash, admin_id) VALUES (?, ?)", tokenHash, admin)
+	return createSession(ctx, store.database, tokenHash, admin)
+}
+
+func createSession(ctx context.Context, database querier, tokenHash []byte, admin AdminID) error {
+	_, err := database.ExecContext(ctx, "INSERT INTO admin_sessions (token_hash, admin_id) VALUES (?, ?)", tokenHash, admin)
 	return err
 }
 
@@ -196,7 +218,22 @@ func (store *Store) DeleteSessions(ctx context.Context) error {
 }
 
 func (store *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
-	_, err := store.database.ExecContext(ctx, "DELETE FROM admin_sessions WHERE token_hash = ?", tokenHash)
+	return deleteSession(ctx, store.database, tokenHash)
+}
+
+func deleteSession(ctx context.Context, database querier, tokenHash []byte) error {
+	_, err := database.ExecContext(ctx, "DELETE FROM admin_sessions WHERE token_hash = ?", tokenHash)
+	return err
+}
+
+// SignOut ends a session and records the audit entry with it.
+func (store *Store) SignOut(ctx context.Context, tokenHash []byte, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		if err := deleteSession(ctx, transaction, tokenHash); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
 	return err
 }
 

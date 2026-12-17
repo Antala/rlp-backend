@@ -17,7 +17,16 @@ import (
 // ErrNoBackup is a restore of a day that has no backup.
 var ErrNoBackup = errors.New("backup: no backup for that day")
 
+// ErrCopyLeftOpen is a restore whose preparation left the restored copy open.
+var ErrCopyLeftOpen = errors.New("backup: the restored copy was left open")
+
+// ErrCopyReplaced is a restore whose copy was deleted or replaced while it was prepared.
+var ErrCopyReplaced = errors.New("backup: the restored copy was replaced while it was prepared")
+
 const prefix = "backups/"
+
+// copyPattern names the restored copy, beside the database, until it replaces the database.
+const copyPattern = ".restore-*.sqlite"
 
 // Copier writes a consistent copy of the database to a new file.
 type Copier interface {
@@ -100,7 +109,9 @@ func Days(ctx context.Context, blobs blob.Store) ([]string, error) {
 
 // Restore replaces the database at path with the backup of day, a date such as 2026-12-14, discarding the database's write-ahead log.
 // Nothing may have the database open. The restored database holds no withdrawal made after its day until they are replayed.
-func Restore(ctx context.Context, blobs blob.Store, day string, path string) error {
+// prepare is given the path of the restored copy before it replaces the database, and must close it before returning;
+// when it fails, the database is left as it was.
+func Restore(ctx context.Context, blobs blob.Store, day string, path string, prepare func(ctx context.Context, restored string) error) error {
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
 		return ErrNoBackup
 	}
@@ -113,12 +124,42 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string) err
 	}
 	defer backup.Close()
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".restore-*.sqlite")
+	temporary, err := os.CreateTemp(filepath.Dir(path), copyPattern)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temporary.Name())
+	defer removeDatabase(temporary.Name())
 	if err := write(temporary, backup); err != nil {
+		return err
+	}
+	// Hold the copy open while it is prepared, so that a file replacing it cannot be given its inode.
+	held, err := os.Open(temporary.Name())
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	written, err := held.Stat()
+	if err != nil {
+		return err
+	}
+	if err := prepare(ctx, temporary.Name()); err != nil {
+		return err
+	}
+	// Opening a copy that something else deleted creates an empty database in its place.
+	// TODO: hold a lock in the data directory for the whole restore, so that nothing can replace the copy between this check and the rename.
+	prepared, err := os.Stat(temporary.Name())
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(written, prepared) {
+		return ErrCopyReplaced
+	}
+	if err != nil {
+		return err
+	}
+	// A copy still holding a write-ahead log would lose what prepare wrote to it when renamed.
+	_, err = os.Stat(temporary.Name() + "-wal")
+	if err == nil {
+		return ErrCopyLeftOpen
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
@@ -129,6 +170,27 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string) err
 		}
 	}
 	return os.Rename(temporary.Name(), path)
+}
+
+// RemoveInterrupted deletes the copy a restore of the database at path left when it was killed part-way, which no withdrawal reaches.
+// Nothing may be restoring the database.
+func RemoveInterrupted(path string) error {
+	copies, err := filepath.Glob(filepath.Join(filepath.Dir(path), copyPattern+"*"))
+	if err != nil {
+		return err
+	}
+	for _, leftover := range copies {
+		if err := os.Remove(leftover); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func removeDatabase(path string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		os.Remove(path + suffix)
+	}
 }
 
 func write(file *os.File, content io.Reader) error {

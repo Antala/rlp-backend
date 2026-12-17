@@ -46,12 +46,9 @@ func (server *Server) enrolDevice(response http.ResponseWriter, request *http.Re
 		server.renderDevices(response, request, admin, http.StatusBadRequest, labelProblem)
 		return
 	}
-	text, err := enrolment.New(request.Context(), server.rows, label, server.publicURL, server.now())
+	enrolled := store.Audit{Admin: admin.ID, Action: "device-enrol", Target: label, Day: server.today()}
+	text, err := enrolment.New(request.Context(), server.rows, label, server.publicURL, server.now(), enrolled)
 	if err != nil {
-		server.renderFailure(response)
-		return
-	}
-	if err := server.audit(request.Context(), admin.ID, "device-enrol", label); err != nil {
 		server.renderFailure(response)
 		return
 	}
@@ -64,16 +61,13 @@ func (server *Server) reenrolDevice(response http.ResponseWriter, request *http.
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
-	text, err := enrolment.ForDevice(request.Context(), server.rows, store.DeviceID(device), server.publicURL, server.now())
+	reenrolled := store.Audit{Admin: admin.ID, Action: "device-reenrol", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	text, err := enrolment.ForDevice(request.Context(), server.rows, store.DeviceID(device), server.publicURL, server.now(), reenrolled)
 	if errors.Is(err, store.ErrDeviceUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
 	if err != nil {
-		server.renderFailure(response)
-		return
-	}
-	if err := server.audit(request.Context(), admin.ID, "device-reenrol", strconv.FormatInt(device, 10)); err != nil {
 		server.renderFailure(response)
 		return
 	}
@@ -101,7 +95,8 @@ func (server *Server) relabelDevice(response http.ResponseWriter, request *http.
 		server.renderDevices(response, request, admin, http.StatusBadRequest, labelProblem)
 		return
 	}
-	err := server.rows.RelabelDevice(request.Context(), store.DeviceID(device), label)
+	relabelled := store.Audit{Admin: admin.ID, Action: "device-label", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	err := server.rows.RelabelDevice(request.Context(), store.DeviceID(device), label, relabelled)
 	if errors.Is(err, store.ErrDeviceUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
@@ -110,7 +105,7 @@ func (server *Server) relabelDevice(response http.ResponseWriter, request *http.
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "device-label", strconv.FormatInt(device, 10), "/admin/devices")
+	http.Redirect(response, request, "/admin/devices", http.StatusSeeOther)
 }
 
 func (server *Server) revokeDevice(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -119,11 +114,17 @@ func (server *Server) revokeDevice(response http.ResponseWriter, request *http.R
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
-	if err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), server.today()); err != nil {
+	revoked := store.Audit{Admin: admin.ID, Action: "device-revoke", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), revoked)
+	if errors.Is(err, store.ErrDeviceUnknown) {
+		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
+		return
+	}
+	if err != nil {
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "device-revoke", strconv.FormatInt(device, 10), "/admin/devices")
+	http.Redirect(response, request, "/admin/devices", http.StatusSeeOther)
 }
 
 // withdrawalProgress is a withdrawal as the page words each stage.
@@ -183,12 +184,13 @@ func (server *Server) withdrawSpeaker(response http.ResponseWriter, request *htt
 		server.renderWithdrawals(response, request, admin, http.StatusBadRequest, "A speaker number is spk- and six digits or letters a to f, such as spk-3fa29c.")
 		return
 	}
-	if err := server.rows.WithdrawSpeaker(request.Context(), speaker, server.today()); err != nil {
+	withdrawn := store.Audit{Admin: admin.ID, Action: "speaker-withdraw", Target: speaker, Day: server.today()}
+	if err := server.rows.WithdrawSpeaker(request.Context(), speaker, withdrawn); err != nil {
 		server.renderFailure(response)
 		return
 	}
 	server.finishWithdrawals(request.Context())
-	server.auditThenRedirect(response, request, admin, "speaker-withdraw", speaker, "/admin/withdrawals")
+	http.Redirect(response, request, "/admin/withdrawals", http.StatusSeeOther)
 }
 
 func (server *Server) snapshots(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -206,7 +208,8 @@ func (server *Server) markSnapshotDestroyed(response http.ResponseWriter, reques
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such snapshot.")
 		return
 	}
-	err := server.rows.MarkSnapshotDestroyed(request.Context(), snapshot, server.today())
+	destroyed := store.Audit{Admin: admin.ID, Action: "snapshot-destroyed", Target: strconv.FormatInt(snapshot, 10), Day: server.today()}
+	err := server.rows.MarkSnapshotDestroyed(request.Context(), snapshot, destroyed)
 	if errors.Is(err, store.ErrSnapshotUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such snapshot.")
 		return
@@ -215,7 +218,7 @@ func (server *Server) markSnapshotDestroyed(response http.ResponseWriter, reques
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "snapshot-destroyed", strconv.FormatInt(snapshot, 10), "/admin/snapshots")
+	http.Redirect(response, request, "/admin/snapshots", http.StatusSeeOther)
 }
 
 func (server *Server) breaches(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -244,12 +247,14 @@ func (server *Server) recordBreach(response http.ResponseWriter, request *http.R
 		server.renderBreaches(response, request, admin, http.StatusBadRequest, "A summary is 1 to 2,000 characters.")
 		return
 	}
-	breach, err := server.rows.RecordBreach(request.Context(), admin.ID, noticed.Format(time.DateOnly), summary, server.today())
-	if err != nil {
+	recorded := func(breach int64) store.Audit {
+		return store.Audit{Admin: admin.ID, Action: "breach-recorded", Target: strconv.FormatInt(breach, 10), Day: server.today()}
+	}
+	if _, err := server.rows.RecordBreach(request.Context(), admin.ID, noticed.Format(time.DateOnly), summary, server.today(), recorded); err != nil {
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "breach-recorded", strconv.FormatInt(breach, 10), "/admin/breaches")
+	http.Redirect(response, request, "/admin/breaches", http.StatusSeeOther)
 }
 
 func (server *Server) auditLog(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -259,15 +264,6 @@ func (server *Server) auditLog(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	server.render(response, http.StatusOK, "audit", view{Title: "Audit log", Admin: &admin, Content: entries})
-}
-
-// auditThenRedirect records a completed action and returns the browser to the page it came from.
-func (server *Server) auditThenRedirect(response http.ResponseWriter, request *http.Request, admin store.Admin, action, target, location string) {
-	if err := server.audit(request.Context(), admin.ID, action, target); err != nil {
-		server.renderFailure(response)
-		return
-	}
-	http.Redirect(response, request, location, http.StatusSeeOther)
 }
 
 // pathID reads the {id} path segment as a positive number.
