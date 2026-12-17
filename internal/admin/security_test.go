@@ -32,6 +32,7 @@ var pages = []page{
 	{http.MethodGet, "/admin/breaches", nil, []Role{RolePrivacyOfficer}},
 	{http.MethodPost, "/admin/breaches", url.Values{"noticed_on": {"2026-12-14"}, "summary": {"A made-up breach"}}, []Role{RolePrivacyOfficer}},
 	{http.MethodGet, "/admin/audit", nil, []Role{RoleDataSteward, RolePrivacyOfficer}},
+	{http.MethodGet, "/admin/pack", nil, []Role{RolePrivacyOfficer}},
 	{http.MethodGet, "/admin/passkeys", nil, everyRole},
 	{http.MethodGet, "/admin/passkeys/new", nil, everyRole},
 	{http.MethodGet, "/admin/passkeys/confirm", nil, everyRole},

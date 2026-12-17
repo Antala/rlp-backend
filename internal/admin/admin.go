@@ -15,6 +15,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -34,6 +35,8 @@ type Config struct {
 	PublicURL string
 	// FinishWithdrawals deletes the audio of withdrawn speakers from the blob store.
 	FinishWithdrawals func(context.Context)
+	// Packs holds the language pack phones install from the device API.
+	Packs *packstore.Store
 }
 
 type Server struct {
@@ -41,6 +44,7 @@ type Server struct {
 	now               func() time.Time
 	publicURL         string
 	finishWithdrawals func(context.Context)
+	packs             *packstore.Store
 	webAuthn          *webauthn.WebAuthn
 	ceremonies        *ceremonies
 	activity          *activity
@@ -72,6 +76,7 @@ func New(config Config) (*Server, error) {
 		now:               config.Now,
 		publicURL:         config.PublicURL,
 		finishWithdrawals: config.FinishWithdrawals,
+		packs:             config.Packs,
 		webAuthn:          webAuthn,
 		ceremonies:        newCeremonies(),
 		activity:          newActivity(),
@@ -116,6 +121,8 @@ func (server *Server) routes() *http.ServeMux {
 	routes.HandleFunc("GET /admin/breaches", server.page(privacyOfficers, server.breaches))
 	routes.HandleFunc("POST /admin/breaches", server.page(privacyOfficers, server.recordBreach))
 	routes.HandleFunc("GET /admin/audit", server.page(auditReaders, server.auditLog))
+	routes.HandleFunc("GET /admin/pack", server.page(packPublishers, server.packPage))
+	routes.HandleFunc("POST /admin/pack", server.page(packPublishers, server.publishPack))
 	routes.HandleFunc("GET /admin/passkeys", server.page(everyRole, server.passkeys))
 	routes.HandleFunc("GET /admin/passkeys/new", server.sessionPage(server.newPasskeyPage))
 	routes.HandleFunc("POST /admin/passkeys/new/begin", server.sessionCeremony(server.beginAddPasskey))
@@ -139,6 +146,9 @@ var (
 	privacyOfficers   = []Role{RolePrivacyOfficer}
 	withdrawalReaders = []Role{RoleDataSteward, RolePrivacyOfficer}
 	auditReaders      = []Role{RoleDataSteward, RolePrivacyOfficer}
+	// The pack carries the consent explanation, the notice speakers are given, which the privacy officer answers for.
+	// TODO(Toby): confirm the role that publishes packs.
+	packPublishers = []Role{RolePrivacyOfficer}
 )
 
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"

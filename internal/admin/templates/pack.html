@@ -1,0 +1,30 @@
+{{define "content"}}
+{{with .Content}}
+{{with .Live}}
+<table>
+<caption>Published</caption>
+<tbody>
+<tr><th scope="row">Language</th><td>{{.ID}}</td></tr>
+<tr><th scope="row">Name</th><td>{{.Name}}</td></tr>
+<tr><th scope="row">Version</th><td>{{.Version}}</td></tr>
+<tr><th scope="row">Format</th><td>{{.Format}}</td></tr>
+<tr><th scope="row">Consent explanation version</th><td>{{.ConsentVersion}}</td></tr>
+<tr><th scope="row">Files</th><td>{{len .Files}}</td></tr>
+</tbody>
+</table>
+{{else}}<p>No language pack is published.</p>
+{{end}}
+<p class="hint">Phones install the pack from <code>{{.Address}}</code>, which a join code leads to. Anyone can download it, without joining.</p>
+{{with .Problems}}
+<p class="error" role="alert">The pack was not published. The published pack, if any, is unchanged.</p>
+<ul>
+{{range .}}<li>{{.}}</li>
+{{end}}</ul>
+{{end}}
+<form method="post" action="/admin/pack" enctype="multipart/form-data">
+<p><label for="pack">Pack zip, with <code>pack.json</code> at its top</label> <input id="pack" name="pack" type="file" accept=".zip,application/zip" required></p>
+<p class="hint">Publishing replaces the pack phones install. A changed consent explanation needs a new <code>consent_explanation.version</code>. The zip must hold only <code>pack.json</code> and the files it lists.</p>
+<p><button type="submit">Check and publish</button></p>
+</form>
+{{end}}
+{{end}}
