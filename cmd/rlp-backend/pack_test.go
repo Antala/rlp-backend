@@ -71,7 +71,7 @@ func TestPackCheckNeedsOnePath(t *testing.T) {
 func TestServeServesThePackPublishedInTheDataDirectory(t *testing.T) {
 	empty := newEnvironment(t)
 	published := newEnvironment(t)
-	packs, err := packstore.Open(filepath.Join(published["RLP_DATA"], "pack"))
+	packs, _, err := packstore.Open(filepath.Join(published["RLP_DATA"], "pack"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,5 +84,39 @@ func TestServeServesThePackPublishedInTheDataDirectory(t *testing.T) {
 	}
 	if got := status(t, startServe(t, published)+"/v1/pack/pack.json"); got != http.StatusOK {
 		t.Errorf("with a pack: status %d, want 200", got)
+	}
+}
+
+func TestServeServesNoPackButKeepsRunningWhenThePublishedOneFailsItsCheck(t *testing.T) {
+	env := newEnvironment(t)
+	packs, _, err := packstore.Open(filepath.Join(env["RLP_DATA"], "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := packs.Publish(packtest.Valid().Directory(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packs.Current().Directory, "pictures", "door.jpg"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env["RLP_ADMIN_LISTEN"] = freeAddress(t)
+
+	base, log := startServeLogging(t, env, freeAddress(t))
+
+	if got := status(t, base+"/v1/pack/pack.json"); got != http.StatusNotFound {
+		t.Errorf("pack: status %d, want 404", got)
+	}
+	if got := status(t, base+"/v1/device"); got != http.StatusUnauthorized {
+		t.Errorf("device API: status %d, want 401", got)
+	}
+	if got := status(t, "http://"+env["RLP_ADMIN_LISTEN"]+"/admin/sign-in"); got != http.StatusOK {
+		t.Errorf("dashboard sign-in: status %d, want 200", got)
+	}
+	lines := strings.Count(log.String(), "language pack")
+	if lines != 1 || !strings.Contains(log.String(), "upload it again") {
+		t.Errorf("log %q, want one line saying the language pack is not served and to upload it again", log.String())
+	}
+	if strings.Contains(log.String(), "door.jpg") || strings.Contains(log.String(), env["RLP_DATA"]) {
+		t.Errorf("log %q names a path", log.String())
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -79,14 +80,21 @@ func startServe(t *testing.T, env environment) string {
 // startServeAt runs serve with env, whose RLP_ADMIN_LISTEN must be set, and waits for the device API at address.
 func startServeAt(t *testing.T, env environment, address string) string {
 	t.Helper()
+	base, _ := startServeLogging(t, env, address)
+	return base
+}
+
+// startServeLogging is startServeAt, also returning what serve logs.
+func startServeLogging(t *testing.T, env environment, address string) (string, *lockedBuffer) {
+	t.Helper()
 	env["RLP_LISTEN"] = address
 	env["RLP_ADMIN_URL"] = "http://localhost"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int)
-	var errorOutput bytes.Buffer
+	errorOutput := &lockedBuffer{}
 	go func() {
-		done <- run(ctx, []string{"serve"}, env.get, &bytes.Buffer{}, &errorOutput)
+		done <- run(ctx, []string{"serve"}, env.get, &bytes.Buffer{}, errorOutput)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -100,12 +108,30 @@ func startServeAt(t *testing.T, env environment, address string) string {
 		response, err := http.Get(base + "/v1/device")
 		if err == nil {
 			response.Body.Close()
-			return base
+			return base, errorOutput
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("serve did not answer: %s", errorOutput.String())
-	return ""
+	return "", nil
+}
+
+// lockedBuffer is a buffer that serve can write while a test reads it.
+type lockedBuffer struct {
+	lock   sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+	return b.buffer.String()
 }
 
 func TestUnknownCommandPrintsUsage(t *testing.T) {

@@ -65,7 +65,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { rows.Close() })
 
-	packs, err := packstore.Open(filepath.Join(filepath.Dir(path), "pack"))
+	packs, _, err := packstore.Open(filepath.Join(filepath.Dir(path), "pack"))
 	if err != nil {
 		t.Fatal(err)
 	}

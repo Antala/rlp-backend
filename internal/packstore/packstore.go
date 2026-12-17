@@ -54,28 +54,34 @@ type Store struct {
 }
 
 // Open reads the live pack from directory, creating the directory if need be, and deletes whatever an interrupted
-// publish or upload left. It fails if the live pack no longer passes its check.
-func Open(directory string) (*Store, error) {
+// publish or upload left. When the live pack no longer passes its check, problems says why, and the store serves no
+// pack until the next publish, keeping the failing one on disk.
+func Open(directory string) (store *Store, problems []pack.Problem, err error) {
 	if err := os.MkdirAll(filepath.Join(directory, versionsName), 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := os.RemoveAll(filepath.Join(directory, stagingName)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	store := &Store{directory: directory}
+	store = &Store{directory: directory}
 	name, err := os.ReadFile(filepath.Join(directory, currentName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return store, store.deleteVersionsExcept("")
+		return store, nil, store.deleteVersionsExcept("")
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	live, err := load(filepath.Join(directory, versionsName, filepath.Base(strings.TrimSpace(string(name)))))
+	version := filepath.Join(directory, versionsName, filepath.Base(strings.TrimSpace(string(name))))
+	live, err := load(version)
+	var invalid *InvalidError
+	if errors.As(err, &invalid) {
+		return store, invalid.Problems, store.deleteVersionsExcept(version)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("the live language pack in %s: %w; upload it again, or delete %s to serve none", directory, err, filepath.Join(directory, currentName))
+		return nil, nil, err
 	}
 	store.live.Store(live)
-	return store, store.deleteVersionsExcept(live.Directory)
+	return store, nil, store.deleteVersionsExcept(live.Directory)
 }
 
 // Current is the live pack, or nil when none has been published.

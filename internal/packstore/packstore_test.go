@@ -12,9 +12,12 @@ import (
 
 func open(t *testing.T, directory string) *Store {
 	t.Helper()
-	store, err := Open(directory)
+	store, problems, err := Open(directory)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(problems) > 0 {
+		t.Fatalf("the live pack fails its check: %v", problems)
 	}
 	return store
 }
@@ -150,19 +153,35 @@ func TestPackstoreARestartClearsWhatAnInterruptedPublishLeft(t *testing.T) {
 	}
 }
 
-func TestPackstoreOpenRefusesALivePackThatFailsItsCheck(t *testing.T) {
+func TestPackstoreOpenServesNoPackWhenTheLiveOneFailsItsCheck(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "pack")
 	store := open(t, directory)
 	if _, err := store.Publish(versionOf("v1").Directory(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(store.Current().Directory, "pictures", "door.jpg"), []byte("changed"), 0o644); err != nil {
+	damaged := filepath.Join(store.Current().Directory, "pictures", "door.jpg")
+	if err := os.WriteFile(damaged, []byte("changed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := Open(directory); err == nil {
-		t.Error("opened a damaged live pack")
+	reopened, problems, err := Open(directory)
+
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(problems) == 0 {
+		t.Error("no problems, want the damaged file's")
+	}
+	if live := reopened.Current(); live != nil {
+		t.Errorf("version %s is live, want none", live.Pack.Version)
+	}
+	if _, err := os.Stat(damaged); err != nil {
+		t.Errorf("the damaged pack was not kept: %v", err)
+	}
+	if _, err := reopened.Publish(versionOf("v2").Directory(t)); err != nil {
+		t.Fatal(err)
+	}
+	expectLive(t, reopened, "v2")
 }
 
 func TestPackstoreCurrentDuringPublish(t *testing.T) {

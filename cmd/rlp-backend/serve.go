@@ -70,9 +70,13 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err := rows.ClearFreeSpace(ctx); err != nil {
 		return err
 	}
-	packs, err := packstore.Open(filepath.Join(directory, "pack"))
+	packs, problems, err := packstore.Open(filepath.Join(directory, "pack"))
 	if err != nil {
 		return err
+	}
+	// The problems name files in the pack, so the log carries only their number.
+	if len(problems) > 0 {
+		logger.Error("the published language pack fails its check and is not served; upload it again", "problems", len(problems))
 	}
 	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Packs: packs, Logger: logger, Now: time.Now})
 	dashboardHandler, err := admin.New(admin.Config{
