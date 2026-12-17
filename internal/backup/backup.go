@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/lock"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -28,6 +29,12 @@ const prefix = "backups/"
 
 // copyPattern names the restored copy, beside the database, until it replaces the database.
 const copyPattern = ".restore-*.sqlite"
+
+// backupPattern names the directory a backup writes its copy in, beside the database, until the copy is stored.
+const backupPattern = ".backup-*"
+
+// lockName is the file in a backup's directory that the backup holds for as long as it writes there.
+const lockName = "lock"
 
 // rename puts the restored copy in place of the database.
 var rename = os.Rename
@@ -58,11 +65,16 @@ func dayOf(key string) (time.Time, bool) {
 // Take stores a copy of the database as today's backup, replacing any taken earlier today.
 // The copy is written to directory first, so directory must be writable and hold room for it.
 func Take(ctx context.Context, rows Copier, blobs blob.Store, directory string, today time.Time) error {
-	temporary, err := os.MkdirTemp(directory, ".backup-")
+	temporary, err := os.MkdirTemp(directory, backupPattern)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(temporary)
+	held, err := lock.Take(filepath.Join(temporary, lockName))
+	if err != nil {
+		return err
+	}
+	defer held.Close()
 
 	copied := filepath.Join(temporary, "rlp.sqlite")
 	if err := rows.CopyTo(ctx, copied); err != nil {
@@ -182,8 +194,8 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 	return rename(temporary.Name(), path)
 }
 
-// RemoveInterrupted deletes the copy a restore of the database at path left when it was killed part-way, which no withdrawal reaches.
-// Nothing may be restoring the database.
+// RemoveInterrupted deletes the copies that a restore or a backup of the database at path left when it was killed part-way, which no withdrawal reaches.
+// It leaves the copy of any backup still running. Nothing may be restoring the database.
 func RemoveInterrupted(path string) error {
 	copies, err := filepath.Glob(filepath.Join(filepath.Dir(path), copyPattern+"*"))
 	if err != nil {
@@ -194,7 +206,29 @@ func RemoveInterrupted(path string) error {
 			return err
 		}
 	}
+	backups, err := filepath.Glob(filepath.Join(filepath.Dir(path), backupPattern))
+	if err != nil {
+		return err
+	}
+	for _, leftover := range backups {
+		if err := removeUnheld(leftover); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// removeUnheld deletes a backup's copy unless the backup still holds it.
+func removeUnheld(directory string) error {
+	held, err := lock.Take(filepath.Join(directory, lockName))
+	if errors.Is(err, lock.ErrHeld) || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	return os.RemoveAll(directory)
 }
 
 func removeDatabase(path string) {

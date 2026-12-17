@@ -341,6 +341,45 @@ func TestRestoreRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
 	expectRemoved(t, leftovers)
 }
 
+// givenInterruptedBackup leaves the directory a backup killed part-way would, and returns its path.
+func givenInterruptedBackup(t *testing.T, env environment) string {
+	t.Helper()
+	path := filepath.Join(env["RLP_DATA"], ".backup-123")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "rlp.sqlite"), []byte("made-up copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestServeRemovesTheCopyOfAnInterruptedBackup(t *testing.T) {
+	env := newEnvironment(t)
+	if err := os.MkdirAll(env["RLP_DATA"], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	leftover := givenInterruptedBackup(t, env)
+
+	startServe(t, env)
+
+	expectRemoved(t, []string{leftover})
+}
+
+func TestRestoreRemovesTheCopyOfAnInterruptedBackup(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	leftover := givenInterruptedBackup(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "restore", today()); status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+
+	expectRemoved(t, []string{leftover})
+}
+
 func enrolments(t *testing.T, path string) int {
 	t.Helper()
 	database, err := sql.Open("sqlite", "file:"+path)
