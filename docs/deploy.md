@@ -155,7 +155,7 @@ The markers live in the blob store, so a restore can re-apply only those the blo
 What a restore loses, and what to do about it:
 
 - **Invitations revoked after the backup day.** The restored database holds them again, open until the end of the day after each was made. Run `admin invites` and revoke any of them again.
-- **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-backend#3).
+- **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Each restore gives the database a new restore number, and every joined phone that sees it sends again everything it may upload, so the server is complete once each phone has opened the app while online. A phone that must rejoin first (below) sends once it has rejoined. A speaker withdrawn on a phone is never sent again; only their withdrawal is. Each phone sends its audio again too, even what the server still holds, so expect every phone to upload all it may upload over whatever connection it is on.
 - **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so their requests get `401` (or `429` for a while, if many unknown tokens arrive at once), and the phone's Settings then says the server revoked its access and to join again. On the Devices page, give a device still listed there a rejoin code, not a new join code, so it keeps its speakers; give a device not listed a new join code.
 - **Join codes not yet used.** No backup holds them, so make a new one for any phone still to join.
 - **Devices revoked after the backup day** are no longer revoked. Revoke them again on the Devices page.
@@ -164,7 +164,7 @@ What a restore loses, and what to do about it:
 
 ## Leave, or move
 
-**To move to another server**, set up the new server as above with the same bucket, stop the old backend, take a backup on the old server (`sudo docker compose run --rm backend backup`), and restore that day on the new one. With `RLP_BLOB=fs`, copy the whole `data` volume instead.
+**To move to another server**, set up the new server as above with the same bucket, stop the old backend, take a backup on the old server (`sudo docker compose run --rm backend backup`), and restore that day on the new one. The restore makes every phone send again all it may upload, as for any restore. With `RLP_BLOB=fs`, copy the whole `data` volume instead.
 
 **To stop running the server for good:**
 

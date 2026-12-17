@@ -79,7 +79,7 @@ Open the printed URL in a browser on the same machine and create a passkey. The 
 
 ## Backups
 
-`serve` copies the database with `VACUUM INTO` when it starts and every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old; a Scaleway bucket made by `deploy/tofu` also expires them after 30 days. `restore DAY` replays every `withdrawals/<speaker>` marker that has no tombstone on that day's copy, so a speaker who withdrew after the backup stays withdrawn, and only then puts the copy in place of the database. `serve` replays the markers too before it answers a request. [`docs/deploy.md`](docs/deploy.md) covers restoring and what a restore loses.
+`serve` copies the database with `VACUUM INTO` when it starts and every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old; a Scaleway bucket made by `deploy/tofu` also expires them after 30 days. `restore DAY` replays every `withdrawals/<speaker>` marker that has no tombstone on that day's copy, so a speaker who withdrew after the backup stays withdrawn, and only then puts the copy in place of the database. It gives the database a new restore number, so phones send again what it lost. `serve` replays the markers too before it answers a request. [`docs/deploy.md`](docs/deploy.md) covers restoring and what a restore loses.
 
 ## Device API
 

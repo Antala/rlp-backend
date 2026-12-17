@@ -101,6 +101,12 @@ func (server *Server) authenticated(handler deviceHandler) http.HandlerFunc {
 			writeFailure(response, err)
 			return
 		}
+		restoreNumber, err := server.rows.RestoreNumber(request.Context())
+		if err != nil {
+			writeFailure(response, err)
+			return
+		}
+		response.Header().Set("RLP-Restore-Number", restoreNumber)
 		if !server.allow(response, server.limiter(device)) {
 			return
 		}

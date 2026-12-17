@@ -9,6 +9,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 - Base path `/v1`. HTTPS only, except `http://localhost` and `127.0.0.1` in debug builds. JSON is UTF-8 with `Content-Type: application/json`.
 - A breaking change gets `/v2`, served alongside `/v1` until no phone uses it. Unknown fields are refused (`422 unknown_field`), so a new field is a contract change in every repo, never a silent addition.
 - Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads.
+- Every answer to a request whose device token is valid, success or error, carries `RLP-Restore-Number`: 32 lowercase hex digits, 128 random bits the server draws when its database is created and again at each restore. It holds no time or count; compare it only for equality. Answers to `redeem`, to a missing, unknown or revoked token, and to an unknown endpoint do not carry it.
 - Each speaker and recording belongs to the device that first uploaded it. Another device gets `409 owned_elsewhere`.
 - A withdrawn speaker's tombstone belongs to the same device. Another device sending that speaker id gets `409 owned_elsewhere`, never `410`, so two phones that drew the same id cannot withdraw each other's speaker.
 - A privacy officer can also withdraw a speaker by number, on the dashboard or with `rlp-backend withdraw`. If the server holds the speaker, the tombstone keeps the speaker's device, as above. If it never has, the tombstone has no device, and **every** device that later sends that speaker id, as a speaker or a validator, gets `410 speaker_withdrawn`, so whichever phone holds the speaker withdraws them too. A phone whose own, different speaker happens to have drawn the same id withdraws that speaker as well; officers should withdraw a number only on the speaker's word.
@@ -42,7 +43,7 @@ The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars
 | Request | Body | Success | Failure |
 |---|---|---|---|
 | `POST /v1/enrolments/redeem`, no auth | `{"code":"…"}` | `201 {"device_token":"rlpd_…"}` | `401 unauthorised` (unknown, used, expired or malformed code) |
-| `GET /v1/device` | | `204` (token valid; updates last-seen day) | `401` |
+| `GET /v1/device` | | `204` (token valid; updates last-seen day). Phones call it at the start of each upload pass, for the restore number. | `401` |
 | `DELETE /v1/device` | | `204` (the phone leaves; token revoked) | `401` |
 
 A join code is for a new device or, when the operator makes a rejoin code for an enrolled device (dashboard Devices page, or `rlp-backend enrol --device <id>`), for that device. Redeeming a rejoin code answers the same `201` with a new token, which replaces the device's old one, revoked or not; the device keeps the speakers, recordings and tombstones it owns. This is how a phone that left, lost its Keychain or was revoked uploads its own speakers again instead of meeting `409 owned_elsewhere`.
@@ -145,3 +146,5 @@ A `validations.jsonl` row.
 6. validations.
 
 A row is pending while its JSON digest differs from the last digest the server acknowledged.
+
+A phone keeps the last restore number it saw. At the start of each upload pass it calls `GET /v1/device`. If the answer carries a number different from the one kept, the server may have lost what it acknowledged, so the phone forgets every acknowledgement and refusal and sends everything pending again, withdrawals of speakers it has sent included. A phone with no number kept only keeps it. An answer without the header, or with a malformed one, changes nothing.

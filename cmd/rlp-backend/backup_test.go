@@ -190,6 +190,57 @@ func TestRestoreThatCannotBeRecordedLeavesTheDatabase(t *testing.T) {
 	}
 }
 
+func TestRestoreThatCannotBeRecordedKeepsTheRestoreNumber(t *testing.T) {
+	env := newEnvironment(t)
+	before := restoreNumber(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	failAuditEntries(t, env, true)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+
+	status, _, _ := runCommand(t, env, "restore", today())
+
+	if status == 0 {
+		t.Fatal("restore succeeded, want it refused")
+	}
+	if after := restoreNumber(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); after != before {
+		t.Errorf("restore number = %q, want %q as before the restore", after, before)
+	}
+}
+
+func TestRestoreGivesTheDatabaseANewRestoreNumber(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	before := restoreNumber(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+
+	if status, _, errorOutput := runCommand(t, env, "restore", today()); status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+
+	after := restoreNumber(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	backedUp := restoreNumber(t, backupPath(env, today()))
+	if after == before || after == backedUp {
+		t.Errorf("restore number = %q, want one different from %q before and %q in the backup", after, before, backedUp)
+	}
+}
+
+// restoreNumber reads the restore number of the database at path.
+func restoreNumber(t *testing.T, path string) string {
+	t.Helper()
+	rows, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	number, err := rows.RestoreNumber(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return number
+}
+
 func TestRestoreIsRecorded(t *testing.T) {
 	env := newEnvironment(t)
 	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
