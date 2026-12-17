@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -186,10 +187,39 @@ func TestWithdrawalsShowWhatIsLeftToDelete(t *testing.T) {
 	}
 	want := []Withdrawal{
 		{Speaker: unseen, WithdrawnOn: "2026-12-15", BackupsAgeOutOn: "2027-01-14"},
-		{Speaker: speaker.Speaker, WithdrawnOn: "2026-12-15", BlobsPending: 2, Snapshots: 2, SnapshotsDestroyed: 1, BackupsAgeOutOn: "2027-01-14"},
+		{Speaker: speaker.Speaker, WithdrawnOn: "2026-12-15", BlobsPending: 2, Snapshots: 2, SnapshotsDestroyed: 1, SnapshotsHolding: []int64{2}, BackupsAgeOutOn: "2027-01-14"},
 	}
-	if !slices.Equal(withdrawals, want) {
+	if !slices.EqualFunc(withdrawals, want, equalWithdrawals) {
 		t.Errorf("withdrawals = %+v, want %+v", withdrawals, want)
+	}
+}
+
+func equalWithdrawals(a, b Withdrawal) bool {
+	held := slices.Equal(a.SnapshotsHolding, b.SnapshotsHolding)
+	a.SnapshotsHolding, b.SnapshotsHolding = nil, nil
+	return held && reflect.DeepEqual(a, b)
+}
+
+func TestWithdrawalsNameOnlyTheUndestroyedSnapshotsHoldingTheSpeaker(t *testing.T) {
+	store := openStore(t)
+	speaker := recordtest.SpeakerID()
+	for _, speakers := range [][]string{{recordtest.SpeakerID()}, {speaker}, {speaker}} {
+		if err := store.RecordSnapshot(context.Background(), today, speakers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.MarkSnapshotDestroyed(context.Background(), 3, snapshotDestruction(3, today)); err != nil {
+		t.Fatal(err)
+	}
+	officerWithdraws(t, store, speaker)
+
+	withdrawals, err := store.Withdrawals(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withdrawals) != 1 || !slices.Equal(withdrawals[0].SnapshotsHolding, []int64{2}) {
+		t.Errorf("withdrawals = %+v, want snapshot 2 alone still holding the speaker", withdrawals)
 	}
 }
 

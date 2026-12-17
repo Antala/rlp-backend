@@ -146,10 +146,13 @@ func describeWithdrawal(withdrawal store.Withdrawal, today string) withdrawalPro
 	default:
 		progress.Server = fmt.Sprintf("%d files to delete", withdrawal.BlobsPending)
 	}
-	if withdrawal.Snapshots == 0 {
+	switch {
+	case withdrawal.Snapshots == 0:
 		progress.Snapshots = "none held"
-	} else {
+	case len(withdrawal.SnapshotsHolding) == 0:
 		progress.Snapshots = fmt.Sprintf("%d of %d destroyed", withdrawal.SnapshotsDestroyed, withdrawal.Snapshots)
+	default:
+		progress.Snapshots = fmt.Sprintf("%d of %d destroyed; destroy %s", withdrawal.SnapshotsDestroyed, withdrawal.Snapshots, joinNumbers(withdrawal.SnapshotsHolding))
 	}
 	// Days are YYYY-MM-DD, so they compare as strings.
 	if withdrawal.BackupsAgeOutOn <= today {
@@ -158,6 +161,14 @@ func describeWithdrawal(withdrawal store.Withdrawal, today string) withdrawalPro
 		progress.Backups = "on " + withdrawal.BackupsAgeOutOn
 	}
 	return progress
+}
+
+func joinNumbers(numbers []int64) string {
+	words := make([]string, len(numbers))
+	for index, number := range numbers {
+		words[index] = strconv.FormatInt(number, 10)
+	}
+	return strings.Join(words, ", ")
 }
 
 func (server *Server) withdrawals(response http.ResponseWriter, request *http.Request, admin store.Admin) {
