@@ -331,7 +331,7 @@ type InviteSummary struct {
 
 // OpenInvites lists the invitations neither accepted nor expired, in the order they were made.
 func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSummary, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT rowid, name, roles, invited_on FROM admin_invites WHERE expires_at > ? ORDER BY rowid", now.Unix())
+	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admin_invites WHERE expires_at > ? ORDER BY id", now.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +348,7 @@ func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSum
 // It fails with ErrInviteUnknown for an unknown, accepted or expired invitation.
 func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.Time, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
-		result, err := transaction.ExecContext(ctx, "DELETE FROM admin_invites WHERE rowid = ? AND expires_at > ?", invite, now.Unix())
+		result, err := transaction.ExecContext(ctx, "DELETE FROM admin_invites WHERE id = ? AND expires_at > ?", invite, now.Unix())
 		if err != nil {
 			return struct{}{}, err
 		}

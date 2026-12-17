@@ -15,7 +15,7 @@ export RLP_DATA=./data RLP_PUBLIC_URL=http://localhost:8080
 go run ./cmd/rlp-backend serve                  # the device API on localhost:8080, the dashboard on localhost:8081
 go run ./cmd/rlp-backend admin invite --name "Operator" --role operator   # print a one-time URL to become an admin
 go run ./cmd/rlp-backend admin invites          # each open invitation's number, name, roles and day
-go run ./cmd/rlp-backend admin revoke-invite --id 2  # make invitation 2's URL stop working
+go run ./cmd/rlp-backend admin revoke-invite --id 2   # make invitation 2's URL stop working
 go run ./cmd/rlp-backend admin list             # each admin's number, name, roles and the day they were invited
 go run ./cmd/rlp-backend admin remove --id 3    # delete admin 3's passkeys and end their sessions
 go run ./cmd/rlp-backend admin roles --id 3 --role guardian   # replace admin 3's roles and end their sessions

@@ -653,3 +653,52 @@ func TestRevokeInviteRefusesAnUnknownAcceptedOrExpiredInvite(t *testing.T) {
 		expectError(t, store.RevokeInvite(context.Background(), id, now, audit), ErrInviteUnknown)
 	}
 }
+
+func TestAnInvitationNumberIsNeverReused(t *testing.T) {
+	store := openStore(t)
+	givenAdmin(t, store)
+	givenInvite(t, store, []byte("next"), now.Add(time.Hour))
+
+	invites, err := store.OpenInvites(context.Background(), now)
+
+	if err != nil || len(invites) != 1 || invites[0].ID != 2 {
+		t.Fatalf("invites = %+v (%v), want number 2 after the accepted number 1", invites, err)
+	}
+}
+
+func TestOpenInvitationsStillWorkOnceNumbered(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range migrations[:11] {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		"PRAGMA user_version = 11",
+		fmt.Sprintf("INSERT INTO admin_invites (token_hash, name, roles, expires_at, invited_on) VALUES (x'03', 'Made-up Admin', 'operator', %d, '2026-12-15')", now.Add(time.Hour).Unix()),
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database.Close()
+
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	invite, err := store.Invite(context.Background(), []byte{0x03}, now)
+	if err != nil || invite.Name != "Made-up Admin" {
+		t.Errorf("invite = %+v (%v), want it still open", invite, err)
+	}
+	invites, err := store.OpenInvites(context.Background(), now)
+	if err != nil || len(invites) != 1 || invites[0].ID != 1 {
+		t.Errorf("invites = %+v (%v), want it numbered 1", invites, err)
+	}
+}
