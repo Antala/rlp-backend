@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 // ErrNoBackup is a restore of a day that has no backup.
@@ -27,6 +28,9 @@ const prefix = "backups/"
 
 // copyPattern names the restored copy, beside the database, until it replaces the database.
 const copyPattern = ".restore-*.sqlite"
+
+// rename puts the restored copy in place of the database.
+var rename = os.Rename
 
 // Copier writes a consistent copy of the database to a new file.
 type Copier interface {
@@ -107,7 +111,7 @@ func Days(ctx context.Context, blobs blob.Store) ([]string, error) {
 	return days, nil
 }
 
-// Restore replaces the database at path with the backup of day, a date such as 2026-12-14, discarding the database's write-ahead log.
+// Restore replaces the database at path, and its write-ahead log, with the backup of day, a date such as 2026-12-14.
 // Nothing may have the database open, and nothing else may restore it or delete restored copies until Restore returns.
 // The restored database holds no withdrawal made after its day until they are replayed.
 // prepare is given the path of the restored copy before it replaces the database, and must close it before returning;
@@ -163,14 +167,19 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 		return err
 	}
 
+	// Move the replaced database's log into it, so that it stays whole whatever stops the rename.
+	// A database too damaged for SQLite to read cannot take its log, and is replaced as it is.
+	err = store.Checkpoint(ctx, path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, store.ErrDamaged) {
+		return err
+	}
 	// A log left from the replaced database would be applied to the restored one.
-	// TODO(#19): checkpoint the replaced database, or refuse while its log is not empty, so that it stays whole whatever stops the rename.
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	return os.Rename(temporary.Name(), path)
+	return rename(temporary.Name(), path)
 }
 
 // RemoveInterrupted deletes the copy a restore of the database at path left when it was killed part-way, which no withdrawal reaches.
