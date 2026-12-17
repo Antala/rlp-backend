@@ -132,7 +132,13 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 	if err := write(temporary, backup); err != nil {
 		return err
 	}
-	written, err := os.Stat(temporary.Name())
+	// Hold the copy open while it is prepared, so that a file replacing it cannot be given its inode.
+	held, err := os.Open(temporary.Name())
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	written, err := held.Stat()
 	if err != nil {
 		return err
 	}
@@ -140,6 +146,7 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 		return err
 	}
 	// Opening a copy that something else deleted creates an empty database in its place.
+	// TODO: hold a lock in the data directory for the whole restore, so that nothing can replace the copy between this check and the rename.
 	prepared, err := os.Stat(temporary.Name())
 	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(written, prepared) {
 		return ErrCopyReplaced

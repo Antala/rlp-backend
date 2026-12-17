@@ -107,7 +107,7 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	}
 	defer rows.Close()
 
-	// A running server's hourly reconcile finishes any deletion that fails here.
+	// The server finishes any deletion that fails here when it next starts.
 	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
 		return err
 	}
