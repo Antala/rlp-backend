@@ -405,7 +405,7 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 	if err := f.rows.MarkSnapshotDestroyed(context.Background(), 2, start); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, start); err != nil {
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, store.Audit{Action: "speaker-withdraw", Target: speaker.Speaker, Day: start}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -419,7 +419,7 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 func TestWithdrawalsPageShowsCompletion(t *testing.T) {
 	f := newFixture(t)
 	speaker := recordtest.SpeakerID()
-	if err := f.rows.WithdrawSpeaker(context.Background(), speaker, start.AddDate(0, 0, -31)); err != nil {
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker, store.Audit{Action: "speaker-withdraw", Target: speaker, Day: start.AddDate(0, 0, -31)}); err != nil {
 		t.Fatal(err)
 	}
 

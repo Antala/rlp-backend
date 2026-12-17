@@ -179,12 +179,13 @@ func (server *Server) withdrawSpeaker(response http.ResponseWriter, request *htt
 		server.renderWithdrawals(response, request, admin, http.StatusBadRequest, "A speaker number is spk- and six digits or letters a to f, such as spk-3fa29c.")
 		return
 	}
-	if err := server.rows.WithdrawSpeaker(request.Context(), speaker, server.today()); err != nil {
+	withdrawn := store.Audit{Admin: admin.ID, Action: "speaker-withdraw", Target: speaker, Day: server.today()}
+	if err := server.rows.WithdrawSpeaker(request.Context(), speaker, withdrawn); err != nil {
 		server.renderFailure(response)
 		return
 	}
 	server.finishWithdrawals(request.Context())
-	server.auditThenRedirect(response, request, admin, "speaker-withdraw", speaker, "/admin/withdrawals")
+	http.Redirect(response, request, "/admin/withdrawals", http.StatusSeeOther)
 }
 
 func (server *Server) snapshots(response http.ResponseWriter, request *http.Request, admin store.Admin) {

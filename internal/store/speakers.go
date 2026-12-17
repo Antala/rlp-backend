@@ -92,28 +92,43 @@ func withdraw(ctx context.Context, transaction *sql.Tx, device DeviceID, withdra
 	return Withdrawn, insertTombstone(ctx, transaction, sql.Null[DeviceID]{V: device, Valid: true}, tombstone, today)
 }
 
-// WithdrawSpeaker withdraws a speaker on a privacy officer's word, deleting what the server holds as a phone's withdrawal would.
+// WithdrawSpeaker withdraws a speaker on a privacy officer's word, as of the audit's day, deleting what the server holds as a phone's withdrawal would, and records the audit entry with it.
 // A speaker the server never held gets a tombstone with no device, so that every device is refused that id.
-func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, today time.Time) error {
+func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
-		_, found, err := tombstoneOwner(ctx, transaction, speaker)
-		if err != nil || found {
+		if err := withdrawSpeaker(ctx, transaction, speaker, audit.Day); err != nil {
 			return struct{}{}, err
 		}
-		stored, owner, err := readSpeaker(ctx, transaction, speaker)
-		if errors.Is(err, sql.ErrNoRows) {
-			_, err := transaction.ExecContext(ctx, "INSERT INTO tombstones (speaker, withdrawn_on) VALUES (?, ?)", speaker, day(today))
-			return struct{}{}, err
-		}
-		if err != nil {
-			return struct{}{}, err
-		}
-		if err := deleteSpeaker(ctx, transaction, speaker); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, insertTombstone(ctx, transaction, sql.Null[DeviceID]{V: owner, Valid: true}, stored, today)
+		return struct{}{}, appendAudit(ctx, transaction, audit)
 	})
 	return err
+}
+
+// ReplayWithdrawal withdraws, as of today, a speaker whose withdrawal a database restored from backup does not hold, as WithdrawSpeaker would.
+func (store *Store) ReplayWithdrawal(ctx context.Context, speaker string, today time.Time) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		return struct{}{}, withdrawSpeaker(ctx, transaction, speaker, today)
+	})
+	return err
+}
+
+func withdrawSpeaker(ctx context.Context, transaction *sql.Tx, speaker string, today time.Time) error {
+	_, found, err := tombstoneOwner(ctx, transaction, speaker)
+	if err != nil || found {
+		return err
+	}
+	stored, owner, err := readSpeaker(ctx, transaction, speaker)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err := transaction.ExecContext(ctx, "INSERT INTO tombstones (speaker, withdrawn_on) VALUES (?, ?)", speaker, day(today))
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if err := deleteSpeaker(ctx, transaction, speaker); err != nil {
+		return err
+	}
+	return insertTombstone(ctx, transaction, sql.Null[DeviceID]{V: owner, Valid: true}, stored, today)
 }
 
 func insertTombstone(ctx context.Context, transaction *sql.Tx, owner sql.Null[DeviceID], speaker record.Speaker, today time.Time) error {

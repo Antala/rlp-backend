@@ -174,9 +174,9 @@ func TestWithdrawalsShowWhatIsLeftToDelete(t *testing.T) {
 	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
 		t.Fatal(err)
 	}
-	withdrawSpeaker(t, store, speaker.Speaker)
+	officerWithdraws(t, store, speaker.Speaker)
 	unseen := recordtest.SpeakerID()
-	withdrawSpeaker(t, store, unseen)
+	officerWithdraws(t, store, unseen)
 
 	withdrawals, err := store.Withdrawals(context.Background())
 

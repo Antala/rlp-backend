@@ -10,6 +10,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/blob"
 	"github.com/Antala/rlp-backend/internal/recordtest"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 func TestSpeakerPutStoresThenIsUnchanged(t *testing.T) {
@@ -314,7 +315,7 @@ func TestValidationPutRefusesAPathThatDiffersFromTheBody(t *testing.T) {
 func TestSpeakerPutOfAnIDAnOfficerWithdrewIsSpeakerWithdrawnOnEveryDevice(t *testing.T) {
 	f := newFixture(t)
 	speaker := recordtest.Speaker()
-	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, start); err != nil {
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, store.Audit{Action: "speaker-withdraw", Target: speaker.Speaker, Day: start}); err != nil {
 		t.Fatal(err)
 	}
 

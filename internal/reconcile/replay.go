@@ -17,7 +17,7 @@ var ErrBadMarker = errors.New("reconcile: a withdrawal marker names no speaker")
 // Withdrawer is what replaying withdrawals needs from the row store.
 type Withdrawer interface {
 	WithdrawnSpeakers(ctx context.Context) ([]string, error)
-	WithdrawSpeaker(ctx context.Context, speaker string, today time.Time) error
+	ReplayWithdrawal(ctx context.Context, speaker string, today time.Time) error
 }
 
 // ReplayWithdrawals withdraws, as of today, each speaker with a withdrawals/<speaker> marker who has no tombstone, as in a database restored from backup.
@@ -41,7 +41,7 @@ func ReplayWithdrawals(ctx context.Context, rows Withdrawer, blobs blob.Store, t
 		if slices.Contains(withdrawn, speaker) {
 			continue
 		}
-		if err := rows.WithdrawSpeaker(ctx, speaker, today); err != nil {
+		if err := rows.ReplayWithdrawal(ctx, speaker, today); err != nil {
 			return replayed, err
 		}
 		replayed++
