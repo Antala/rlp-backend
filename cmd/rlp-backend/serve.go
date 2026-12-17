@@ -82,7 +82,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	defer cancel()
 	background.Go(func() { reconcileHourly(ctx, deviceAPI, logger) })
 	background.Go(func() { backUpDaily(ctx, rows, blobs, directory, logger) })
-	background.Go(func() { deleteExpiredEnrolmentsHourly(ctx, rows, logger) })
+	hourly := time.NewTicker(time.Hour)
+	defer hourly.Stop()
+	background.Go(func() { deleteExpiredEnrolmentsOnTick(ctx, rows, hourly.C, logger) })
 
 	handlers := map[string]http.Handler{address: deviceAPI, adminAddress: dashboardHandler}
 	if address == adminAddress {

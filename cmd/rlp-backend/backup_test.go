@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -332,5 +334,35 @@ func TestServeDeletesExpiredJoinCodesOnStarting(t *testing.T) {
 
 	if held := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); held != 0 {
 		t.Errorf("database holds %d expired join codes, want none", held)
+	}
+}
+
+func TestEachTickDeletesTheJoinCodesExpiredByThen(t *testing.T) {
+	env := newEnvironment(t)
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	now := time.Now()
+	for index, expiresAt := range []time.Time{now.Add(time.Minute), now.Add(3 * time.Hour)} {
+		label := fmt.Sprintf("Phone %d", index+1)
+		if err := rows.CreateEnrolment(context.Background(), label, []byte(label), expiresAt, store.Audit{Action: "device-enrol", Target: label, Day: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ticks := make(chan time.Time, 1)
+	done := make(chan struct{})
+	go func() {
+		deleteExpiredEnrolmentsOnTick(context.Background(), rows, ticks, slog.New(slog.DiscardHandler))
+		close(done)
+	}()
+
+	ticks <- now.Add(time.Hour)
+	close(ticks)
+	<-done
+
+	if held := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); held != 1 {
+		t.Errorf("database holds %d join codes, want only the one not yet expired", held)
 	}
 }

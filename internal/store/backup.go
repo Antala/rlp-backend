@@ -14,6 +14,7 @@ func (store *Store) CopyTo(ctx context.Context, path string) error {
 	}
 	if err := deleteEnrolments(ctx, path); err != nil {
 		os.Remove(path)
+		os.Remove(path + "-journal")
 		return err
 	}
 	return nil

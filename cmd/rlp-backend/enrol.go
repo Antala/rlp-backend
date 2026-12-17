@@ -54,17 +54,20 @@ func issueJoinText(ctx context.Context, rows *store.Store, label string, device 
 	return enrolment.ForDevice(ctx, rows, device, publicURL, now, store.Audit{Action: "device-reenrol", Target: strconv.FormatInt(int64(device), 10), Day: now.UTC()})
 }
 
-// deleteExpiredEnrolmentsHourly deletes expired join codes every hour until ctx ends, so that an expiry time is held at most about an hour past it.
-func deleteExpiredEnrolmentsHourly(ctx context.Context, rows *store.Store, logger *slog.Logger) {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
+// deleteExpiredEnrolmentsOnTick deletes the join codes expired by each tick's time, until ctx ends or ticks closes.
+func deleteExpiredEnrolmentsOnTick(ctx context.Context, rows *store.Store, ticks <-chan time.Time, logger *slog.Logger) {
 	for {
+		var tick time.Time
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case received, open := <-ticks:
+			if !open {
+				return
+			}
+			tick = received
 		}
-		if err := rows.DeleteExpiredEnrolments(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		if err := rows.DeleteExpiredEnrolments(ctx, tick); err != nil && ctx.Err() == nil {
 			logger.Error("deleting expired join codes failed")
 		}
 	}
