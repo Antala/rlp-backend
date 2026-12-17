@@ -93,7 +93,7 @@ Recordings come from refugees whose families may still be in a conflict zone.
 - Each speaker and recording belongs to the device that first uploaded it, by a server-issued enrolment id, never a hardware id. Only that device can change or withdraw them. The enrolment id never appears in a snapshot.
 - A withdrawal, from the phone or the privacy officer, deletes the speaker's audio, spoken consent, recordings and every check touching them, in one transaction. A tombstone keeps the speaker id, variety, consent day and withdrawal day, so the speaker is never re-created, and an empty `withdrawals/<speaker>` object is written to the blob store so a restore from backup can replay the withdrawal.
 - Audio that no row accounts for is deleted.
-- The server never stores IP addresses or user agents, and never logs a request path. Records, the audit log included, carry days only, except that a join code keeps the time it expires, to the second, until it is used or, once expired, until the next code is redeemed. TODO: keep join-code expiry free of clock times too (issue Antala/rlp-backend#21).
+- The server never stores IP addresses or user agents, and never logs a request path. Records, the audit log included, carry days only, except that a join code keeps the time it expires, to the second, until it is used or deleted. The server deletes expired codes when it starts and every hour, so an expired code is deleted at most about an hour after it expires while the server runs, or when it next starts, and no backup holds a join code.
 - Tests use generated sine waves and made-up text, never real speech.
 
 ## Licences

@@ -213,3 +213,20 @@ func TestCreateReenrolmentIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
 	expectError(t, err, ErrUnauthorised)
 }
+
+func TestDeleteExpiredEnrolmentsKeepsLiveOnes(t *testing.T) {
+	store := openStore(t)
+	givenEnrolment(t, store, []byte("expired"), now)
+	givenEnrolment(t, store, []byte("live"), now.Add(time.Second))
+
+	if err := store.DeleteExpiredEnrolments(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+
+	if expired := count(t, store, "SELECT count(*) FROM enrolments WHERE code_hash = ?", []byte("expired")); expired != 0 {
+		t.Error("expired enrolment kept")
+	}
+	if live := count(t, store, "SELECT count(*) FROM enrolments WHERE code_hash = ?", []byte("live")); live != 1 {
+		t.Error("live enrolment deleted")
+	}
+}

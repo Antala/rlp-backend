@@ -19,7 +19,7 @@ import (
 	"github.com/Antala/rlp-backend/internal/reconcile"
 )
 
-// serve runs the device API and the dashboard until ctx ends, reconciling the blob store at the start and every hour, and backing up the database at the start and every day.
+// serve runs the device API and the dashboard until ctx ends, reconciling the blob store and deleting expired join codes at the start and every hour, and backing up the database at the start and every day.
 // The dashboard listens on its own address, so an operator can keep it off the public internet, unless both addresses are the same.
 func serve(ctx context.Context, arguments []string, getenv func(string) string, logOutput io.Writer) error {
 	if err := parseFlags(flag.NewFlagSet("serve", flag.ContinueOnError), arguments); err != nil {
@@ -60,6 +60,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if replayed > 0 {
 		logger.Info("replayed withdrawals", "count", replayed)
 	}
+	if err := rows.DeleteExpiredEnrolments(ctx, time.Now()); err != nil {
+		return err
+	}
 	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Logger: logger, Now: time.Now})
 	dashboardHandler, err := admin.New(admin.Config{
 		Rows:              rows,
@@ -79,6 +82,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	defer cancel()
 	background.Go(func() { reconcileHourly(ctx, deviceAPI, logger) })
 	background.Go(func() { backUpDaily(ctx, rows, blobs, directory, logger) })
+	hourly := time.NewTicker(time.Hour)
+	defer hourly.Stop()
+	background.Go(func() { deleteExpiredEnrolmentsOnTick(ctx, rows, hourly.C, logger) })
 
 	handlers := map[string]http.Handler{address: deviceAPI, adminAddress: dashboardHandler}
 	if address == adminAddress {

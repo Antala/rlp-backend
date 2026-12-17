@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -283,4 +285,84 @@ func TestRestoreRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
 	}
 
 	expectRemoved(t, leftovers)
+}
+
+func enrolments(t *testing.T, path string) int {
+	t.Helper()
+	database, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	var total int
+	if err := database.QueryRow("SELECT count(*) FROM enrolments").Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	return total
+}
+
+func TestBackupLeavesOutJoinCodes(t *testing.T) {
+	env := newEnvironment(t)
+	enrolDevice(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+
+	if held := enrolments(t, backupPath(env, today())); held != 0 {
+		t.Errorf("backup holds %d join codes, want none", held)
+	}
+	if live := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); live != 1 {
+		t.Errorf("database holds %d join codes, want the live one", live)
+	}
+}
+
+func TestServeDeletesExpiredJoinCodesOnStarting(t *testing.T) {
+	env := newEnvironment(t)
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := time.Now().Add(-time.Minute)
+	err = rows.CreateEnrolment(context.Background(), "Phone 1", []byte("made-up code hash"), expired, store.Audit{Action: "device-enrol", Target: "Phone 1", Day: expired})
+	rows.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	startServe(t, env)
+
+	if held := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); held != 0 {
+		t.Errorf("database holds %d expired join codes, want none", held)
+	}
+}
+
+func TestEachTickDeletesTheJoinCodesExpiredByThen(t *testing.T) {
+	env := newEnvironment(t)
+	rows, err := store.Open(context.Background(), filepath.Join(env["RLP_DATA"], "rlp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	now := time.Now()
+	for index, expiresAt := range []time.Time{now.Add(time.Minute), now.Add(3 * time.Hour)} {
+		label := fmt.Sprintf("Phone %d", index+1)
+		if err := rows.CreateEnrolment(context.Background(), label, []byte(label), expiresAt, store.Audit{Action: "device-enrol", Target: label, Day: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ticks := make(chan time.Time, 1)
+	done := make(chan struct{})
+	go func() {
+		deleteExpiredEnrolmentsOnTick(context.Background(), rows, ticks, slog.New(slog.DiscardHandler))
+		close(done)
+	}()
+
+	ticks <- now.Add(time.Hour)
+	close(ticks)
+	<-done
+
+	if held := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); held != 1 {
+		t.Errorf("database holds %d join codes, want only the one not yet expired", held)
+	}
 }

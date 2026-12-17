@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -51,4 +52,23 @@ func issueJoinText(ctx context.Context, rows *store.Store, label string, device 
 		return enrolment.New(ctx, rows, label, publicURL, now, store.Audit{Action: "device-enrol", Target: label, Day: now.UTC()})
 	}
 	return enrolment.ForDevice(ctx, rows, device, publicURL, now, store.Audit{Action: "device-reenrol", Target: strconv.FormatInt(int64(device), 10), Day: now.UTC()})
+}
+
+// deleteExpiredEnrolmentsOnTick deletes the join codes expired by each tick's time, until ctx ends or ticks closes.
+func deleteExpiredEnrolmentsOnTick(ctx context.Context, rows *store.Store, ticks <-chan time.Time, logger *slog.Logger) {
+	for {
+		var tick time.Time
+		select {
+		case <-ctx.Done():
+			return
+		case received, open := <-ticks:
+			if !open {
+				return
+			}
+			tick = received
+		}
+		if err := rows.DeleteExpiredEnrolments(ctx, tick); err != nil && ctx.Err() == nil {
+			logger.Error("deleting expired join codes failed")
+		}
+	}
 }

@@ -56,7 +56,7 @@ func (store *Store) CreateReenrolment(ctx context.Context, device DeviceID, code
 func (store *Store) Redeem(ctx context.Context, codeHash, tokenHash []byte, now time.Time) (DeviceID, error) {
 	// Commit even when the code is refused, so that expired enrolments are deleted either way.
 	device, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (DeviceID, error) {
-		if _, err := transaction.ExecContext(ctx, "DELETE FROM enrolments WHERE expires_at <= ?", now.Unix()); err != nil {
+		if err := deleteExpiredEnrolments(ctx, transaction, now); err != nil {
 			return 0, err
 		}
 		var label string
@@ -126,4 +126,14 @@ func (store *Store) RevokeDevice(ctx context.Context, device DeviceID, audit Aud
 func revokeDevice(ctx context.Context, database querier, device DeviceID, today time.Time) error {
 	result, err := database.ExecContext(ctx, "UPDATE devices SET revoked_on = coalesce(revoked_on, ?) WHERE id = ?", day(today), device)
 	return expectOneRow(result, err, ErrDeviceUnknown)
+}
+
+// DeleteExpiredEnrolments deletes the join codes that expired by now, so that no expiry time outlives its code for long.
+func (store *Store) DeleteExpiredEnrolments(ctx context.Context, now time.Time) error {
+	return deleteExpiredEnrolments(ctx, store.database, now)
+}
+
+func deleteExpiredEnrolments(ctx context.Context, database querier, now time.Time) error {
+	_, err := database.ExecContext(ctx, "DELETE FROM enrolments WHERE expires_at <= ?", now.Unix())
+	return err
 }
