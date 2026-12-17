@@ -60,6 +60,8 @@ var (
 	pathPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	regionPattern = regexp.MustCompile(`^[A-Z]{2}$`)
+	// A library picture is named by its file name alone; the library itself is in the app.
+	libraryPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 )
 
 // The language codes the app itself uses for speech of no listed variety.
@@ -426,7 +428,9 @@ func (c *checker) picture(picture object, names declared) {
 	case library && file:
 		c.add(picture.path, "expected one of library and file, not both")
 	case library:
-		picture.text("library")
+		if name, ok := picture.text("library"); ok && !libraryPattern.MatchString(name) {
+			c.add(picture.at("library"), "%s is not a library file name", name)
+		}
 	case file:
 		picture.listedPath("file", names.listed)
 		if source, ok := picture.text("source"); ok && !slices.Contains(names.sources, source) {

@@ -145,6 +145,9 @@ func TestCheckRefusesEachBrokenRuleSayingWhich(t *testing.T) {
 		"picture with neither": {func(p packtest.Pack) {
 			prompt(p, 1)["picture"] = map[string]any{}
 		}, []string{"prompts[clock].picture"}},
+		"library picture with a path": {func(p packtest.Pack) {
+			prompt(p, 1)["picture"] = map[string]any{"library": "photos/Clock.jpg"}
+		}, []string{"prompts[clock].picture.library", "photos/Clock.jpg"}},
 		"picture without a credit": {func(p packtest.Pack) {
 			delete(prompt(p, 0)["picture"].(map[string]any), "credit")
 		}, []string{"prompts[door].picture.credit"}},
