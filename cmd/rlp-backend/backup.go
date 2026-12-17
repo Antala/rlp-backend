@@ -56,7 +56,7 @@ func backUpDaily(ctx context.Context, rows *store.Store, blobs blob.Store, direc
 	}
 }
 
-// restore replays the withdrawals made since a day's backup on a copy of it, then puts that copy in place of the database.
+// restore replays the withdrawals made since a day's backup on a copy of it and gives the copy a new restore number, then puts that copy in place of the database.
 func restore(ctx context.Context, arguments []string, getenv func(string) string, output io.Writer) error {
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -96,6 +96,9 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 		today := time.Now().UTC()
 		replayed, err = reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
 		if err != nil {
+			return err
+		}
+		if err := rows.NewRestoreNumber(ctx); err != nil {
 			return err
 		}
 		return rows.AppendAudit(ctx, 0, "database-restore", day, today)
