@@ -197,7 +197,7 @@ When the server is restored from a backup, phones that joined or rejoined after 
 2. **Operator:** a phone revoked after the backup's day shows as not revoked. Revoke it again.
 3. **Data steward:** snapshots taken after the backup's day are missing from the register. Note them by hand, so their copies are still destroyed when a speaker withdraws.
 
-Uploads the server accepted after the backup's day are lost, and phones do not send them again. TODO: let a phone re-send everything after a restore (issue Antala/rlp-backend#3).
+Phones send again what the server lost once they next connect; a phone that has to rejoin does so after rejoining.
 
 The same rejoin code is the answer when a phone is reset or replaced: give it a rejoin code for its old row, not a new join code.
 
