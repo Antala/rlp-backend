@@ -402,14 +402,14 @@ func TestAdminInvitesListsOpenInvitationsAndRevokeInviteRefusesItsURL(t *testing
 
 	status, output, errorOutput = runCommand(t, env, "admin", "revoke-invite", "--id", "1")
 
-	if status != 0 || output != "revoked invitation 1\n" {
+	if status != 0 || output != "revoked invitation 1 for Made-up Steward\n" {
 		t.Fatalf("revoke-invite: status %d, output %q: %s", status, output, errorOutput)
 	}
 	rows := openRows(t, env)
 	if _, err := rows.Invite(context.Background(), credential.Hash(token), time.Now()); !errors.Is(err, store.ErrUnauthorised) {
 		t.Errorf("the revoked invitation is still open: %v", err)
 	}
-	if entry := lastAudit(t, rows); entry.Action != "invite-revoked" || entry.Target != "invitation 1: Made-up Steward" || entry.Admin != "" {
+	if entry := lastAudit(t, rows); entry.Action != "admin-revoke-invite" || entry.Target != "invitation 1: Made-up Steward" || entry.Admin != "" {
 		t.Errorf("audit entry %+v", entry)
 	}
 }

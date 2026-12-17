@@ -154,6 +154,7 @@ The markers live in the blob store, so a restore can re-apply only those the blo
 
 What a restore loses, and what to do about it:
 
+- **Invitations revoked after the backup day.** The restored database holds them again, open until their 24 hours are up. Run `admin invites` and revoke any of them again.
 - **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-backend#3).
 - **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so their requests get `401` (or `429` for a while, if many unknown tokens arrive at once), and the phone's Settings then says the server revoked its access and to join again. On the Devices page, give a device still listed there a rejoin code, not a new join code, so it keeps its speakers; give a device not listed a new join code.
 - **Devices revoked after the backup day** are no longer revoked. Revoke them again on the Devices page.

@@ -1,4 +1,5 @@
 -- An invitation's number identifies it to revoke-invite, so a number once given is never given again.
+-- expires_at is in Unix seconds. An invitation is deleted when it is accepted or revoked.
 CREATE TABLE admin_invites_numbered (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	token_hash BLOB NOT NULL UNIQUE,

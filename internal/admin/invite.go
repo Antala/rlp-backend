@@ -24,11 +24,12 @@ func Invite(ctx context.Context, rows *store.Store, name string, roles []Role, d
 	return dashboard.JoinPath("admin", "invite", token).String(), nil
 }
 
-// RevokeInvite deletes an open invitation, so its URL is refused, and records it in the audit log.
+// RevokeInvite deletes an open invitation, so its URL is refused, records it in the audit log, and returns the invitee's name.
 // It fails with store.ErrInviteUnknown for an unknown, accepted or expired invitation.
-func RevokeInvite(ctx context.Context, rows *store.Store, invite store.InviteSummary, now time.Time) error {
-	target := fmt.Sprintf("invitation %d: %s", invite.ID, invite.Name)
-	return rows.RevokeInvite(ctx, invite.ID, now, store.Audit{Action: "invite-revoked", Target: target, Day: now.UTC()})
+func RevokeInvite(ctx context.Context, rows *store.Store, invite store.InviteID, now time.Time) (string, error) {
+	return rows.RevokeInvite(ctx, invite, now, func(name string) store.Audit {
+		return store.Audit{Action: "admin-revoke-invite", Target: fmt.Sprintf("invitation %d: %s", invite, name), Day: now.UTC()}
+	})
 }
 
 // Remove deletes an admin's passkeys and sessions, so their next request is signed out, and records it in the audit log.

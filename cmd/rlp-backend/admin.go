@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -108,19 +107,11 @@ func adminRevokeInvite(ctx context.Context, arguments []string, getenv func(stri
 	}
 	defer rows.Close()
 
-	now := time.Now()
-	invites, err := rows.OpenInvites(ctx, now)
+	name, err := admin.RevokeInvite(ctx, rows, store.InviteID(*id), time.Now())
 	if err != nil {
 		return err
 	}
-	index := slices.IndexFunc(invites, func(invite store.InviteSummary) bool { return invite.ID == store.InviteID(*id) })
-	if index < 0 {
-		return store.ErrInviteUnknown
-	}
-	if err := admin.RevokeInvite(ctx, rows, invites[index], now); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(output, "revoked invitation", *id)
+	_, err = fmt.Fprintf(output, "revoked invitation %d for %s\n", *id, name)
 	return err
 }
 

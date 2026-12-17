@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -201,8 +200,9 @@ func (store *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 var (
-	ErrAdminUnknown = errors.New("store: no such admin")
-	ErrLastHolder   = errors.New("store: no other admin holds the role")
+	ErrAdminUnknown  = errors.New("store: no such admin")
+	ErrLastHolder    = errors.New("store: no other admin holds the role")
+	ErrInviteUnknown = errors.New("store: no such open invitation")
 )
 
 // AdminSummary is an admin as the command line lists them. InvitedOn is a YYYY-MM-DD day.
@@ -319,8 +319,6 @@ func refuseLastHolder(ctx context.Context, transaction *sql.Tx, admin AdminID, t
 
 type InviteID int64
 
-var ErrInviteUnknown = errors.New("store: no such open invitation")
-
 // InviteSummary is an open invitation as the command line lists it. InvitedOn is a YYYY-MM-DD day.
 type InviteSummary struct {
 	ID        InviteID
@@ -344,18 +342,20 @@ func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSum
 	})
 }
 
-// RevokeInvite deletes an open invitation, so its URL is refused, and records the audit entry with it.
+// RevokeInvite deletes an open invitation, so its URL is refused, records audit's entry for the invitee with it, and returns the invitee's name.
 // It fails with ErrInviteUnknown for an unknown, accepted or expired invitation.
-func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.Time, audit Audit) error {
-	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
-		result, err := transaction.ExecContext(ctx, "DELETE FROM admin_invites WHERE id = ? AND expires_at > ?", invite, now.Unix())
+func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.Time, audit func(name string) Audit) (string, error) {
+	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (string, error) {
+		var name string
+		err := transaction.QueryRowContext(ctx,
+			"DELETE FROM admin_invites WHERE id = ? AND expires_at > ? RETURNING name", invite, now.Unix(),
+		).Scan(&name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrInviteUnknown
+		}
 		if err != nil {
-			return struct{}{}, err
+			return "", err
 		}
-		if deleted, err := result.RowsAffected(); err != nil || deleted == 0 {
-			return struct{}{}, cmp.Or(err, ErrInviteUnknown)
-		}
-		return struct{}{}, appendAudit(ctx, transaction, audit)
+		return name, appendAudit(ctx, transaction, audit(name))
 	})
-	return err
 }
