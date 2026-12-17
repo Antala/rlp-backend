@@ -48,7 +48,7 @@ func (store *Store) Invite(ctx context.Context, tokenHash []byte, now time.Time)
 	var invite Invite
 	var roles string
 	err := store.database.QueryRowContext(ctx,
-		"SELECT name, roles FROM admin_invites WHERE token_hash = ? AND "+openInvite, tokenHash, day(now),
+		"SELECT name, roles FROM admin_invites WHERE token_hash = ? AND "+openInvite, tokenHash, day(now.UTC()),
 	).Scan(&invite.Name, &roles)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrUnauthorised
@@ -63,7 +63,7 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (AdminID, error) {
 		var name, roles, invitedOn string
 		err := transaction.QueryRowContext(ctx,
-			"DELETE FROM admin_invites WHERE token_hash = ? AND "+openInvite+" RETURNING name, roles, invited_on", tokenHash, day(now),
+			"DELETE FROM admin_invites WHERE token_hash = ? AND "+openInvite+" RETURNING name, roles, invited_on", tokenHash, day(now.UTC()),
 		).Scan(&name, &roles, &invitedOn)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrUnauthorised
@@ -330,7 +330,7 @@ type InviteSummary struct {
 
 // OpenInvites lists the invitations neither accepted nor expired, in the order they were made.
 func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSummary, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admin_invites WHERE "+openInvite+" ORDER BY id", day(now))
+	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admin_invites WHERE "+openInvite+" ORDER BY id", day(now.UTC()))
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +349,7 @@ func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (string, error) {
 		var name string
 		err := transaction.QueryRowContext(ctx,
-			"DELETE FROM admin_invites WHERE id = ? AND "+openInvite+" RETURNING name", invite, day(now),
+			"DELETE FROM admin_invites WHERE id = ? AND "+openInvite+" RETURNING name", invite, day(now.UTC()),
 		).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrInviteUnknown

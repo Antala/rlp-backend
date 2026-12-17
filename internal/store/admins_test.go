@@ -719,3 +719,17 @@ func TestDeleteSessionsEndsEverySession(t *testing.T) {
 	expectSignedOut(t, store, "one")
 	expectSignedOut(t, store, "two")
 }
+
+func TestInviteOpenDaysAreUTCWhateverTheCallersZone(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("invite"), now)
+	// 2026-12-16 20:00 UTC, which is already 2026-12-17 in Nelson.
+	nextDayInUTC := time.Date(2026, 12, 17, 9, 0, 0, 0, time.FixedZone("NZDT", 13*60*60))
+
+	if _, err := store.Invite(context.Background(), []byte("invite"), nextDayInUTC); err != nil {
+		t.Errorf("invite on the next UTC day: %v, want it still open", err)
+	}
+	if invites, err := store.OpenInvites(context.Background(), nextDayInUTC); err != nil || len(invites) != 1 {
+		t.Errorf("open invites = %+v (%v), want it listed", invites, err)
+	}
+}
