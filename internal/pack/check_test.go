@@ -112,6 +112,9 @@ func TestCheckRefusesEachBrokenRuleSayingWhich(t *testing.T) {
 		"consent version spaced": {func(p packtest.Pack) {
 			consent(p)["version"] = " made-up-1"
 		}, []string{"consent_explanation.version"}},
+		"consent version after a byte order mark": {func(p packtest.Pack) {
+			consent(p)["version"] = "\uFEFFmade-up-1"
+		}, []string{"consent_explanation.version"}},
 		"consent in an undeclared language": {func(p packtest.Pack) {
 			consent(p)["languages"].(map[string]any)["qab"] = map[string]any{"text": "Made-up", "audio": "consent/qaa.m4a"}
 		}, []string{"qab"}},
@@ -199,6 +202,7 @@ func TestCheckRefusesEachBrokenRuleSayingWhich(t *testing.T) {
 				file.(map[string]any)["bytes"] = int64(1) << 62
 			}
 		}, []string{"64 MiB"}},
+		"name only a byte order mark": {func(p packtest.Pack) { p.Manifest["name"] = "\uFEFF" }, []string{"name"}},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {

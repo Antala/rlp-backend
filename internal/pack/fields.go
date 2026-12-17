@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // checker collects every problem in a pack rather than stopping at the first.
@@ -45,11 +46,16 @@ func (o object) present(key string) bool {
 
 func (o object) text(key string) (string, bool) {
 	value, ok := o.fields[key].(string)
-	if !ok || strings.TrimSpace(value) == "" {
+	if !ok || trim(value) == "" {
 		o.checker.add(o.at(key), "expected non-empty text")
 		return "", false
 	}
 	return value, true
+}
+
+// trim removes what Dart's String.trim removes: Unicode White_Space and U+FEFF.
+func trim(text string) string {
+	return strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' })
 }
 
 func (o object) optionalText(key string) (string, bool) {

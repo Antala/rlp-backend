@@ -332,7 +332,7 @@ func (c *checker) consentExplanation(explanation object, names declared) string 
 		c.add(explanation.at("version"), "expected at most %d characters", versionLimit)
 		ok = false
 	}
-	if ok && strings.TrimSpace(version) != version {
+	if ok && trim(version) != version {
 		c.add(explanation.at("version"), "expected no space before or after")
 		ok = false
 	}
