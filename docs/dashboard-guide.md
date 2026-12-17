@@ -14,7 +14,7 @@ An admin holds one role or several. You see only the pages your roles allow; any
 |---|---|---|
 | operator | Overview, Devices | Join a new phone, give a phone a rejoin code, rename a phone, revoke a phone |
 | data steward | Overview, Withdrawals, Snapshots, Audit log | Follow each withdrawal until it is done everywhere, keep the register of snapshots, mark a snapshot destroyed |
-| privacy officer | Overview, Withdrawals, Breach log, Audit log | Withdraw a speaker by number, follow withdrawals, record a breach |
+| privacy officer | Overview, Withdrawals, Breach log, Audit log, Language pack | Withdraw a speaker by number, follow withdrawals, record a breach, publish the language pack |
 | guardian | Overview, as rounded totals | Keep an eye on how much has been collected, for the community |
 
 Every admin also has the Passkeys page, for their own passkeys.
@@ -172,13 +172,28 @@ Record here anything that went wrong with the data: a lost phone or laptop, a sn
 
 An entry cannot be changed or deleted. To correct one, record a new entry that says so.
 
+## Language pack: privacy officer
+
+The language pack is what phones install to use the language: its prompts, pictures, font and the consent explanation speakers hear. Phones download it from the server, without joining, so anyone with the server's address can read it. A phone given a join code installs the pack first.
+
+The page shows the pack published now: its language, version, format, consent explanation version and how many files it holds. If it says no pack is published when one was, the published pack failed its check when the server started, for example after the server was updated with stricter checks; the server log says so. Publish it again, or a fixed version.
+
+To publish a new version:
+
+1. Get the pack as a zip with `pack.json` at its top, holding only `pack.json` and the files it lists. Whoever writes the pack can check it first with `rlp-backend pack check <the zip>`.
+2. Under **Pack zip**, choose the file, then **Check and publish**.
+
+If the pack passes every check, it replaces the published one at once. Phones that install it from then on get the new version. If it fails, nothing changes, and the page lists each problem, such as a picture with no credit or a file whose checksum does not match, for whoever wrote the pack to fix. Every upload is in the audit log, as `pack-published` or `pack-refused`, written before the pack goes live; in the rare case that the server then fails to store the pack, the log says published and the page still shows the old version, so publish again. A zip holding a file that `pack.json` does not list is refused; the page says how many such files there are but never their names, since such a file could be anything zipped by mistake, even a recording.
+
+The pack carries the consent explanation, so a new explanation needs a new consent explanation version, and the community decides who may publish one. TODO(Toby): confirm the role that publishes packs.
+
 ## Audit log: data steward and privacy officer
 
-Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations and their revocations, admin removals and role changes, join codes, withdrawals and restores made on the server's command line. The page shows the latest 500, newest first.
+Every change made on the dashboard is recorded, with every sign-in and sign-out, and the invitations and their revocations, admin removals and role changes, join codes, withdrawals and restores made on the server's command line. Every language pack upload is recorded, published or refused. The page shows the latest 500, newest first.
 
 ![The Audit log, listing actions by day](images/dashboard-audit.png)
 
-Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number or an admin number, with the roles granted for a role change, such as `admin 7: guardian,data-steward`. An invitation names who it is for, and a revoked one its number and who it was for, such as `invitation 3: Data steward`. It records no time of day and no address. Entries cannot be changed or deleted.
+Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number, an admin number, a language pack's id and version (empty when an upload was refused before they could be read), with the roles granted for a role change, such as `admin 7: guardian,data-steward`. An invitation names who it is for, and a revoked one its number and who it was for, such as `invitation 3: Data steward`. It records no time of day and no address. Entries cannot be changed or deleted.
 
 Look through it now and then for anything you do not recognise, such as a sign-in by an admin who is away, or a device revoked without a reason you know of. Tell the other admins if you find one.
 

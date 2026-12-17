@@ -37,6 +37,7 @@ var navigation = []link{
 	{"/admin/snapshots", "Snapshots", dataStewards},
 	{"/admin/breaches", "Breach log", privacyOfficers},
 	{"/admin/audit", "Audit log", auditReaders},
+	{"/admin/pack", "Language pack", packPublishers},
 	{"/admin/passkeys", "Passkeys", everyRole},
 }
 

@@ -25,13 +25,14 @@ go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a
 go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
 go run ./cmd/rlp-backend backup                  # store today's copy of the database; serve does this daily
 go run ./cmd/rlp-backend restore 2026-12-14      # with serve stopped: restore a day's backup, then replay later withdrawals
+go run ./cmd/rlp-backend pack check <pack>       # check a language pack, a directory or zip, such as packs/karenni in rlp-app; needs no RLP_DATA
 ```
 
 A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
 
 | Variable | Meaning |
 |---|---|
-| `RLP_DATA` | Directory holding `rlp.sqlite`, and `blobs/` when `RLP_BLOB` is `fs`. Required. |
+| `RLP_DATA` | Directory holding `rlp.sqlite`, the published language pack in `pack/`, and `blobs/` when `RLP_BLOB` is `fs`. Required. |
 | `RLP_BLOB` | Where audio, withdrawal markers and backups go: `fs` (the default) under `RLP_DATA`, or `s3`. |
 | `RLP_S3_ENDPOINT`, `RLP_S3_REGION`, `RLP_S3_BUCKET`, `RLP_S3_ACCESS_KEY`, `RLP_S3_SECRET_KEY` | With `RLP_BLOB=s3`: the service's origin, such as `https://s3.fr-par.scw.cloud` (`http://` for a local MinIO only), its region (asked of the service when empty), and a bucket that exists, with versioning off. |
 | `RLP_PUBLIC_URL` | The URL phones reach the server at, put in the join text. Required by `serve` and `enrol`. |
@@ -54,6 +55,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Snapshots: the register; mark one destroyed | | yes | | |
 | Breach log | | | yes | |
 | Audit log | | yes | yes | |
+| Language pack: the published one; upload a zip to check and publish it | | | yes | |
 | Passkeys: your own, by name and day added; add or remove one | yes | yes | yes | yes |
 
 - **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
@@ -63,6 +65,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 - **Requests from other sites** that change anything are refused (`net/http.CrossOriginProtection`). Every response carries a strict Content-Security-Policy, HSTS, `nosniff` and `Referrer-Policy: no-referrer`. The only script is the passkey ceremony, one static file.
 - **The audit log** records the day, the admin, the action and its target (a device, speaker, snapshot or admin number, for `admin roles` the roles granted, and for `admin revoke-invite` the invitation's number and the invitee's name) for each change, sign-in and sign-out, and for `admin invite`, `admin revoke-invite`, `admin remove`, `admin roles`, `enrol`, `withdraw` and `restore` on the command line. Each entry is written with its change, so a change that cannot be recorded does not happen: a withdrawal is either done and recorded, or refused, to be tried again, and a restore that cannot be recorded leaves the database as it was. It cannot be changed or deleted, and records no address or time of day.
 - **A privacy officer's withdrawal** deletes what the server holds from the speaker at once, as a phone's withdrawal does. A phone that later uploads that speaker number is answered `410 speaker_withdrawn` and withdraws the speaker itself; see [`docs/api.md`](docs/api.md).
+- **The language pack** is the one pack phones install from this server, at `/v1/pack/pack.json`. A privacy officer uploads it as a zip with `pack.json` at its top. The server unzips it into `RLP_DATA/pack/`, refusing links, paths that leave the zip and more than 66 MiB, then checks it against the app's rules, as `pack check` does, and refuses any file `pack.json` does not list. A pack that passes replaces the published one whole; one that fails leaves it in place and the page lists each problem. A published pack that fails its check when the server starts, as a newer server's rules may make it, is not served: the server logs that and runs on, and the next upload replaces it. Both are audited as `pack-published` or `pack-refused` with the pack's id and version, never a file name from the zip. Publishing falls to the privacy officer because the pack carries the consent explanation. TODO(Toby): confirm the role that publishes packs.
 - **Withdrawal progress:** the server's copies are done once the speaker's audio files are deleted; snapshots taken before the withdrawal count as done once the data steward marks each destroyed; backups age out 30 days after the withdrawal day.
 
 Each admin should hold a passkey on two devices: after accepting their invitation, they add the second on the Passkeys page and name it, such as "work laptop".
@@ -83,7 +86,7 @@ Open the printed URL in a browser on the same machine and create a passkey. The 
 
 ## Device API
 
-[`docs/api.md`](docs/api.md) is the contract between the server and the app. Upload bodies are the export's own rows; audio is a plain `PUT`, retried whole.
+[`docs/api.md`](docs/api.md) is the contract between the server and the app. Upload bodies are the export's own rows; audio is a plain `PUT`, retried whole. The language pack is the one download, served to anyone at `/v1/pack/`.
 
 ## Data safety
 
@@ -110,4 +113,5 @@ Requires Go 1.27 or later; `go.mod` pins the toolchain to Go 1.27.5, which Go do
 make test                                # go vet, go test -race, govulncheck, licence check
 make test-asr RLP_ASR=../rlp-asr          # a snapshot from a running server passes rlp-asr import-export (needs uv)
 make test-s3                             # the S3 blob store against MinIO from compose.yaml's dev profile (needs Docker)
+make test-app RLP_APP=../rlp-app [RLP_DOCS=../rlp-docs]   # the app installs Karenni, and the starter pack, as published here (needs Flutter)
 ```

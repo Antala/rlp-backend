@@ -12,6 +12,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/blob"
 	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/reconcile"
 	"github.com/Antala/rlp-backend/internal/store"
 )
@@ -19,6 +20,7 @@ import (
 type Config struct {
 	Rows   *store.Store
 	Blobs  blob.Store
+	Packs  *packstore.Store
 	Logger *slog.Logger
 	Now    func() time.Time
 }
@@ -26,6 +28,7 @@ type Config struct {
 type Server struct {
 	rows    *store.Store
 	blobs   blob.Store
+	packs   *packstore.Store
 	logger  *slog.Logger
 	now     func() time.Time
 	routes  *http.ServeMux
@@ -45,6 +48,7 @@ func New(config Config) *Server {
 	server := &Server{
 		rows:                  config.Rows,
 		blobs:                 config.Blobs,
+		packs:                 config.Packs,
 		logger:                config.Logger,
 		now:                   config.Now,
 		routes:                http.NewServeMux(),
@@ -60,6 +64,9 @@ func New(config Config) *Server {
 	server.routes.HandleFunc("PUT /v1/validations/{recording}/{validator}", server.authenticated(server.putValidation))
 	server.routes.HandleFunc("PUT /v1/recordings/{id}/audio", server.authenticated(server.putRecordingAudio))
 	server.routes.HandleFunc("PUT /v1/speakers/{speaker}/consent-audio", server.authenticated(server.putConsentAudio))
+	server.routes.HandleFunc("GET /v1/pack/{path...}", server.getPack)
+	// Without this, the mux would redirect to /v1/pack/.
+	server.routes.HandleFunc("GET /v1/pack", server.getPack)
 	server.routes.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
 		writeError(response, http.StatusNotFound, "not_found", "There is no such endpoint.", "")
 	})

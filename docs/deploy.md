@@ -141,6 +141,8 @@ Backups made before the update that applied migration 011 still hold `admin_sess
 
 A backup holds the transcripts and consent records, not the audio. The audio stays in the blob store.
 
+The published language pack is in neither: it lives in `pack/` in the `data` volume. A restore on the same server keeps it. After a move, or a restore on a new disk, upload the pack again on the dashboard's Language pack page, from wherever its source is kept; until then phones cannot install it.
+
 ### Restore
 
 Restore when the database is lost or damaged.
@@ -166,7 +168,7 @@ What a restore loses, and what to do about it:
 
 ## Leave, or move
 
-**To move to another server**, set up the new server as above with the same bucket, stop the old backend, take a backup on the old server (`sudo docker compose run --rm backend backup`), and restore that day on the new one. The restore makes every phone send again all it may upload, as for any restore. With `RLP_BLOB=fs`, copy the whole `data` volume instead.
+**To move to another server**, set up the new server as above with the same bucket, stop the old backend, take a backup on the old server (`sudo docker compose run --rm backend backup`), and restore that day on the new one. The restore makes every phone send again all it may upload, as for any restore. With `RLP_BLOB=fs`, copy the whole `data` volume instead. Upload the language pack again on the new server unless you copied the `data` volume.
 
 **To stop running the server for good:**
 

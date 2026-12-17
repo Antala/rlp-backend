@@ -1,4 +1,4 @@
-.PHONY: test test-asr test-s3 no-workspace-refs
+.PHONY: test test-asr test-app test-s3 no-workspace-refs
 
 # The module itself is AGPL-3.0, so the licence check covers dependencies only.
 test: no-workspace-refs
@@ -11,6 +11,11 @@ test: no-workspace-refs
 test-asr:
 	@test -n "$(RLP_ASR)" || { echo "set RLP_ASR to an rlp-asr checkout"; exit 2; }
 	RLP_ASR="$(abspath $(RLP_ASR))" go test ./cmd/rlp-backend -run '^TestSnapshotImportsIntoRlpAsr$$' -count=1 -v
+
+# Needs an rlp-app checkout and Flutter, so it is not part of make test. RLP_DOCS, an rlp-docs checkout, adds its starter pack.
+test-app:
+	@test -n "$(RLP_APP)" || { echo "set RLP_APP to an rlp-app checkout"; exit 2; }
+	RLP_APP="$(abspath $(RLP_APP))" RLP_DOCS="$(if $(RLP_DOCS),$(abspath $(RLP_DOCS)))" go test ./internal/admin -run '^TestServesAppPack$$' -count=1 -v -timeout 20m
 
 # Needs Docker: runs the S3 blob store's tests against MinIO from compose.yaml's dev profile, then stops it.
 test-s3:

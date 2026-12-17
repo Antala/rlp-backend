@@ -8,7 +8,7 @@ The bodies are the export's own rows, as the `rlp-app` README's "Export format" 
 
 - Base path `/v1`. HTTPS only, except `http://localhost` and `127.0.0.1` in debug builds. JSON is UTF-8 with `Content-Type: application/json`.
 - A breaking change gets `/v2`, served alongside `/v1` until no phone uses it. Unknown fields are refused (`422 unknown_field`), so a new field is a contract change in every repo, never a silent addition.
-- Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads.
+- Device auth: `Authorization: Bearer rlpd_<43 base64url chars>`, which is 256 random bits. The server stores its SHA-256. A token can call only the endpoints below. Nothing lists or downloads, except the language pack, which needs no token.
 - Every answer to a request whose device token is valid, success or error, carries `RLP-Restore-Number`: 32 lowercase hex digits, 128 random bits the server draws when its database is created and again at each restore. It holds no time or count; compare it only for equality. Answers to `redeem`, to a missing, unknown or revoked token, and to an unknown endpoint do not carry it.
 - Each speaker and recording belongs to the device that first uploaded it. Another device gets `409 owned_elsewhere`.
 - A withdrawn speaker's tombstone belongs to the same device. Another device sending that speaker id gets `409 owned_elsewhere`, never `410`, so two phones that drew the same id cannot withdraw each other's speaker.
@@ -47,6 +47,21 @@ The QR code holds `{"rlp":1,"url":"https://rlp.example","code":"<26 base32 chars
 | `DELETE /v1/device` | | `204` (the phone leaves; token revoked) | `401` |
 
 A join code is for a new device or, when the operator makes a rejoin code for an enrolled device (dashboard Devices page, or `rlp-backend enrol --device <id>`), for that device. Redeeming a rejoin code answers the same `201` with a new token, which replaces the device's old one, revoked or not; the device keeps the speakers, recordings and tombstones it owns. This is how a phone that left, lost its Keychain or was revoked uploads its own speakers again instead of meeting `409 owned_elsewhere`.
+
+## Language pack
+
+The server publishes one language pack, which phones install before they join. It needs no token: anyone can download it.
+
+| Request | Success | Failure |
+|---|---|---|
+| `GET /v1/pack/pack.json`, no auth | `200`, the manifest, `Content-Type: application/json`, `Cache-Control: no-cache` | `404 not_found` when no pack is published |
+| `GET /v1/pack/<path>`, no auth | `200`, the file | `404 not_found` unless `pack.json` lists `<path>` in `files` |
+
+- `GET /v1/pack` and `GET /v1/pack/` are `404 not_found`. Paths in `pack.json` are relative to it, so each resolves under `/v1/pack/`.
+- The pack's address is derived from a join code's `url`, as `<url>/v1/pack/pack.json`; the join code itself does not change. A phone given a join code on Add a language installs that pack first, then redeems the code; one joining from its server settings fetches `pack.json` and refuses to redeem the code when the pack's id is another language's.
+- The answer carries no `RLP-Restore-Number`, and the server logs only a failed request's route pattern, never the path.
+- A new pack replaces the old one whole. A phone that fetches across the change gets a file that fails its `sha256` or is gone, and installs nothing; the phone does not fetch again, but says the pack was refused or the server unreachable, and the person tries again.
+- The pack's format is described by `rlp-docs` (`templates/language-pack.md`), read by the app's parser and checked by `rlp-backend pack check`.
 
 ## Records
 

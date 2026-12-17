@@ -16,6 +16,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/credential"
 	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -48,6 +49,7 @@ type fixture struct {
 	path   string
 	clock  *clock
 	log    *bytes.Buffer
+	packs  *packstore.Store
 	server *Server
 
 	finishedMutex sync.Mutex
@@ -63,7 +65,11 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { rows.Close() })
 
-	f := &fixture{rows: rows, path: path, clock: &clock{now: start}, log: &bytes.Buffer{}}
+	packs, _, err := packstore.Open(filepath.Join(filepath.Dir(path), "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{rows: rows, path: path, clock: &clock{now: start}, log: &bytes.Buffer{}, packs: packs}
 	f.restart(t)
 	return f
 }
@@ -81,6 +87,7 @@ func (f *fixture) restart(t *testing.T) {
 		Now:       f.clock.Now,
 		URL:       dashboardURL,
 		PublicURL: "https://rlp.example",
+		Packs:     f.packs,
 		FinishWithdrawals: func(context.Context) {
 			f.finishedMutex.Lock()
 			defer f.finishedMutex.Unlock()

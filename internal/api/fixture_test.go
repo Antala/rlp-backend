@@ -15,6 +15,7 @@ import (
 	"github.com/Antala/rlp-backend/internal/blob"
 	"github.com/Antala/rlp-backend/internal/credential"
 	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/record"
 	"github.com/Antala/rlp-backend/internal/recordtest"
 	"github.com/Antala/rlp-backend/internal/store"
@@ -44,6 +45,7 @@ type fixture struct {
 	blobs  *blob.FS
 	clock  *clock
 	log    *bytes.Buffer
+	packs  *packstore.Store
 	server *Server
 }
 
@@ -56,10 +58,15 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { rows.Close() })
 
-	f := &fixture{rows: rows, blobs: blob.NewFS(filepath.Join(directory, "blobs")), clock: &clock{now: start}, log: &bytes.Buffer{}}
+	packs, _, err := packstore.Open(filepath.Join(directory, "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{rows: rows, blobs: blob.NewFS(filepath.Join(directory, "blobs")), clock: &clock{now: start}, log: &bytes.Buffer{}, packs: packs}
 	f.server = New(Config{
 		Rows:   rows,
 		Blobs:  f.blobs,
+		Packs:  packs,
 		Logger: httplog.New(f.log),
 		Now:    f.clock.Now,
 	})
