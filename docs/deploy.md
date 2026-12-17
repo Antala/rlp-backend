@@ -145,7 +145,7 @@ Restore when the database is lost or damaged.
 
 1. Stop the backend: `sudo docker compose stop backend`.
 2. List the backups: `sudo docker compose run --rm backend restore`.
-3. Restore a day: `sudo docker compose run --rm backend restore 2026-12-14`. If it fails while re-applying withdrawals or recording the restore, the database is left as it was.
+3. Restore a day: `sudo docker compose run --rm backend restore 2026-12-14`. If it fails while re-applying withdrawals or recording the restore, the database is left as it was; if it fails after that, while deleting audio, the restore is in place and the running server finishes the deletion within the hour. A restore that was killed part-way leaves a copy of the database beside it, which the next restore or server start deletes.
 4. Start the backend: `sudo docker compose start backend`.
 
 **Withdrawals are re-applied before anything is served.** A backup can hold a speaker who withdrew after it was taken. Each withdrawal therefore also leaves a marker, `withdrawals/<speaker>`, in the blob store. The restore command, and the server every time it starts, withdraw again every speaker with a marker, and delete their audio, before answering a single request. The restore prints how many it re-applied. Never copy an old database into place by hand while bypassing this: if you do, start the server before anyone uses it, so it re-applies the markers.

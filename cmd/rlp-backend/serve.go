@@ -14,6 +14,7 @@ import (
 
 	"github.com/Antala/rlp-backend/internal/admin"
 	"github.com/Antala/rlp-backend/internal/api"
+	"github.com/Antala/rlp-backend/internal/backup"
 	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/reconcile"
 )
@@ -39,6 +40,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	}
 	directory, err := dataDirectory(getenv)
 	if err != nil {
+		return err
+	}
+	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
 		return err
 	}
 	rows, blobs, err := openData(ctx, getenv)

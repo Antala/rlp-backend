@@ -81,6 +81,9 @@ func holds(t *testing.T, rows *store.Store, speaker string) bool {
 	return slices.ContainsFunc(contents.Speakers, func(held store.SpeakerContent) bool { return held.Row.Speaker == speaker })
 }
 
+// keep prepares a restored copy by leaving it as it is.
+func keep(context.Context, string) error { return nil }
+
 func TestTakeStoresTodaysCopyOfTheDatabase(t *testing.T) {
 	f := newFixture(t)
 	speaker := f.givenSpeaker(t)
@@ -298,9 +301,6 @@ func TestRestoreWhoseCopyCannotBePreparedLeavesTheDatabase(t *testing.T) {
 		t.Errorf("left behind: %v", leftovers)
 	}
 }
-
-// keep prepares a restored copy by leaving it as it is.
-func keep(context.Context, string) error { return nil }
 
 func TestRestoreRefusesACopyItsPreparationLeftOpen(t *testing.T) {
 	f := newFixture(t)

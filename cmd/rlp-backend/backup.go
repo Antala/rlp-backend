@@ -75,6 +75,9 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 		return listBackups(ctx, blobs)
 	}
 	day := flags.Arg(0)
+	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
+		return err
+	}
 
 	// Replay and record on the restored copy, so that a restore that fails leaves the database as it was.
 	var replayed int
@@ -108,7 +111,7 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "restored %s, then replayed %d withdrawal(s) made since\n", day, replayed)
+	_, err = fmt.Fprintf(output, "replayed %d withdrawal(s) made since %s, then restored it\n", replayed, day)
 	return err
 }
 

@@ -235,3 +235,52 @@ func auditActions(t *testing.T, env environment) []string {
 	}
 	return actions
 }
+
+// givenInterruptedRestore leaves the files a restore killed part-way would, and returns their paths.
+func givenInterruptedRestore(t *testing.T, env environment) []string {
+	t.Helper()
+	var paths []string
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		path := filepath.Join(env["RLP_DATA"], ".restore-123.sqlite"+suffix)
+		if err := os.WriteFile(path, []byte("made-up copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func expectRemoved(t *testing.T, paths []string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s kept: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+func TestServeRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
+	env := newEnvironment(t)
+	if err := os.MkdirAll(env["RLP_DATA"], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	leftovers := givenInterruptedRestore(t, env)
+
+	startServe(t, env)
+
+	expectRemoved(t, leftovers)
+}
+
+func TestRestoreRemovesTheCopyOfAnInterruptedRestore(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	leftovers := givenInterruptedRestore(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "restore", today()); status != 0 {
+		t.Fatalf("restore: status %d: %s", status, errorOutput)
+	}
+
+	expectRemoved(t, leftovers)
+}

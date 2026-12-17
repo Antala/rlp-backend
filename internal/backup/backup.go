@@ -22,6 +22,9 @@ var ErrCopyLeftOpen = errors.New("backup: the restored copy was left open")
 
 const prefix = "backups/"
 
+// copyPattern names the restored copy, beside the database, until it replaces the database.
+const copyPattern = ".restore-*.sqlite"
+
 // Copier writes a consistent copy of the database to a new file.
 type Copier interface {
 	CopyTo(ctx context.Context, path string) error
@@ -118,7 +121,7 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 	}
 	defer backup.Close()
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".restore-*.sqlite")
+	temporary, err := os.CreateTemp(filepath.Dir(path), copyPattern)
 	if err != nil {
 		return err
 	}
@@ -145,6 +148,21 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 		}
 	}
 	return os.Rename(temporary.Name(), path)
+}
+
+// RemoveInterrupted deletes the copy a restore of the database at path left when it was killed part-way, which no withdrawal reaches.
+// Nothing may be restoring the database.
+func RemoveInterrupted(path string) error {
+	copies, err := filepath.Glob(filepath.Join(filepath.Dir(path), copyPattern+"*"))
+	if err != nil {
+		return err
+	}
+	for _, leftover := range copies {
+		if err := os.Remove(leftover); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func removeDatabase(path string) {
