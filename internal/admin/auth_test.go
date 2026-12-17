@@ -294,3 +294,12 @@ func TestAuthRestartDeletesEverySession(t *testing.T) {
 		t.Errorf("session after a restart: %v, want it deleted", err)
 	}
 }
+
+func TestAuthSignOutThatCannotBeAuditedKeepsTheSession(t *testing.T) {
+	f := newFixture(t)
+	session := f.signIn(t, RoleOperator)
+	f.failAuditEntries(t)
+
+	expectStatus(t, f.post(t, "/admin/sign-out", session, nil), http.StatusInternalServerError)
+	expectStatus(t, f.get(t, "/admin/", session), http.StatusOK)
+}

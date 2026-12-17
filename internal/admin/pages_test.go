@@ -534,3 +534,17 @@ func TestDevicesRevokeOfAnUnknownDeviceIsNotFound(t *testing.T) {
 
 	expectStatus(t, response, http.StatusNotFound)
 }
+
+func TestDevicesRevokeThatCannotBeAuditedFailsAndLeavesTheDevice(t *testing.T) {
+	f := newFixture(t)
+	_, token := f.givenDevice(t, "Phone 1")
+	session := f.signIn(t, RoleOperator)
+	f.failAuditEntries(t)
+
+	response := f.post(t, "/admin/devices/1/revoke", session, nil)
+
+	expectStatus(t, response, http.StatusInternalServerError)
+	if _, err := f.rows.Authenticate(context.Background(), credential.Hash(token), start); err != nil {
+		t.Errorf("token after a refused revoke: %v, want it still authenticating", err)
+	}
+}

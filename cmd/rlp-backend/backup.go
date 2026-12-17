@@ -94,7 +94,7 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	if err != nil {
 		return err
 	}
-	// TODO(#12): record the restore before the restored file replaces the database, so that a restore is never in place unrecorded.
+	// TODO(#12): decide whether to replay and record on the restored copy before it replaces the database, so that a restore is never in place unrecorded.
 	if err := rows.AppendAudit(ctx, 0, "database-restore", day, today); err != nil {
 		return err
 	}
