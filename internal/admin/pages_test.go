@@ -412,8 +412,25 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 	response := f.get(t, "/admin/withdrawals", f.signIn(t, RoleDataSteward))
 
 	expectStatus(t, response, http.StatusOK)
-	expectRow(t, response.Body.String(), speaker.Speaker, "2026-12-15", "1 file to delete", "1 of 2 destroyed", "on 2027-01-14")
+	expectRow(t, response.Body.String(), speaker.Speaker, "2026-12-15", "1 file to delete", "1 of 2 destroyed; destroy 1", "on 2027-01-14")
 	expectNotContains(t, response.Body.String(), `name="speaker"`)
+}
+
+func TestWithdrawalsPageNamesTheSnapshotsStillHoldingTheSpeaker(t *testing.T) {
+	f := newFixture(t)
+	speaker := recordtest.SpeakerID()
+	for _, speakers := range [][]string{{recordtest.SpeakerID()}, {speaker}} {
+		if err := f.rows.RecordSnapshot(context.Background(), start, speakers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.rows.WithdrawSpeaker(context.Background(), speaker, store.Audit{Action: "speaker-withdraw", Target: speaker, Day: start}); err != nil {
+		t.Fatal(err)
+	}
+
+	response := f.get(t, "/admin/withdrawals", f.signIn(t, RoleDataSteward))
+
+	expectRow(t, response.Body.String(), speaker, "2026-12-15", "done", "0 of 1 destroyed; destroy 2", "on 2027-01-14")
 }
 
 func TestWithdrawalsPageShowsCompletion(t *testing.T) {

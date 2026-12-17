@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -131,6 +132,8 @@ type Withdrawal struct {
 	BlobsPending       int
 	Snapshots          int
 	SnapshotsDestroyed int
+	// SnapshotsHolding numbers the snapshots holding the speaker that are not yet destroyed, in order.
+	SnapshotsHolding []int64
 	// BackupsAgeOutOn is the day the last backup holding the speaker is deleted, 30 days after the withdrawal.
 	BackupsAgeOutOn string
 }
@@ -143,6 +146,8 @@ func (store *Store) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 			(SELECT count(*) FROM snapshot_speakers WHERE snapshot_speakers.speaker = tombstones.speaker),
 			(SELECT count(*) FROM snapshot_speakers JOIN snapshots ON snapshots.id = snapshot_speakers.snapshot_id
 				WHERE snapshot_speakers.speaker = tombstones.speaker AND snapshots.destroyed_on IS NOT NULL),
+			(SELECT json_group_array(snapshots.id ORDER BY snapshots.id) FROM snapshot_speakers JOIN snapshots ON snapshots.id = snapshot_speakers.snapshot_id
+				WHERE snapshot_speakers.speaker = tombstones.speaker AND snapshots.destroyed_on IS NULL),
 			date(withdrawn_on, '+30 days')
 		FROM tombstones ORDER BY withdrawn_on DESC, rowid DESC`)
 	if err != nil {
@@ -150,8 +155,11 @@ func (store *Store) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 	}
 	return scanAll(rows, func(rows *sql.Rows) (Withdrawal, error) {
 		var withdrawal Withdrawal
-		err := rows.Scan(&withdrawal.Speaker, &withdrawal.WithdrawnOn, &withdrawal.BlobsPending, &withdrawal.Snapshots, &withdrawal.SnapshotsDestroyed, &withdrawal.BackupsAgeOutOn)
-		return withdrawal, err
+		var holding []byte
+		if err := rows.Scan(&withdrawal.Speaker, &withdrawal.WithdrawnOn, &withdrawal.BlobsPending, &withdrawal.Snapshots, &withdrawal.SnapshotsDestroyed, &holding, &withdrawal.BackupsAgeOutOn); err != nil {
+			return Withdrawal{}, err
+		}
+		return withdrawal, json.Unmarshal(holding, &withdrawal.SnapshotsHolding)
 	})
 }
 

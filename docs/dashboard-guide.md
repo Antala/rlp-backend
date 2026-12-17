@@ -127,7 +127,7 @@ A speaker can withdraw at any time. The server then deletes everything it holds 
 Each row shows:
 
 - **Server copies:** "done" once the server has deleted the speaker's audio files. "18 files to delete" means it has not yet; the server tries again every hour. If a row stays like this for a day, tell whoever runs the server.
-- **Snapshots holding them:** how many snapshots taken before the withdrawal hold the speaker, and how many of those have been destroyed. "none held" means none do.
+- **Snapshots holding them:** how many snapshots taken before the withdrawal hold the speaker, and how many of those have been destroyed, then the number of each one not yet destroyed, as listed on Snapshots. "none held" means none do.
 - **Backups aged out:** the day the last backup holding the speaker is deleted, 30 days after the withdrawal. It reads "done on" once that day comes. Nobody needs to do anything for this.
 
 A withdrawal is complete when every column is done.
@@ -186,10 +186,8 @@ Look through it now and then for anything you do not recognise, such as a sign-i
 If the phone that recorded them is at hand, the speaker can withdraw in the app; the phone tells the server when it next connects. Otherwise:
 
 1. **Privacy officer:** withdraw the speaker by number on Withdrawals.
-2. **Data steward:** on Withdrawals, find the speaker's row. If **Snapshots holding them** shows a snapshot not yet destroyed, delete that snapshot's copies, and anything built from them, then mark it destroyed on Snapshots. The page counts how many snapshots hold the speaker, not which: every snapshot taken on or before the withdrawal day and not yet destroyed may be one of them.
+2. **Data steward:** on Withdrawals, find the speaker's row. **Snapshots holding them** counts the snapshots that hold the speaker and how many are destroyed, then names by number each one still to destroy, such as "1 of 3 destroyed; destroy 2, 3". For each number named, delete that snapshot's copies, and anything built from them, then mark it destroyed on Snapshots.
 3. **Data steward:** come back until every column on the row is done. Backups age out by themselves on the day shown.
-
-TODO: name, on the Withdrawals page, the snapshots that hold each withdrawn speaker (issue Antala/rlp-backend#22).
 
 ### A phone rejoins after the server was restored
 
