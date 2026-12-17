@@ -197,7 +197,7 @@ When the server is restored from a backup, phones that joined or rejoined after 
 2. **Operator:** a phone revoked after the backup's day shows as not revoked. Revoke it again.
 3. **Data steward:** snapshots taken after the backup's day are missing from the register. Note them by hand, so their copies are still destroyed when a speaker withdraws.
 
-Phones send again what the server lost once they next connect; a phone that has to rejoin does so after rejoining.
+Phones send again what the server lost once they next connect; a phone that has to rejoin sends once it has rejoined.
 
 The same rejoin code is the answer when a phone is reset or replaced: give it a rejoin code for its old row, not a new join code.
 
