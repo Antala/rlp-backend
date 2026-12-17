@@ -106,6 +106,10 @@ func readManifest(fsys fs.FS) (any, *Problem) {
 	if len(content) > ManifestLimit {
 		return nil, &Problem{ManifestName, "is larger than 2 MiB"}
 	}
+	// encoding/json would replace invalid UTF-8 rather than refuse it, as the app does.
+	if !utf8.Valid(content) {
+		return nil, &Problem{ManifestName, "is not valid UTF-8"}
+	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.UseNumber()
 	var manifest any

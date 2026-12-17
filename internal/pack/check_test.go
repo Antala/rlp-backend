@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,6 +296,22 @@ func TestCheckRefusesAMissingOrHugeOrBrokenManifest(t *testing.T) {
 				t.Errorf("problems %v, want one about pack.json", problems)
 			}
 		})
+	}
+}
+
+func TestCheckRefusesAManifestThatIsNotUTF8(t *testing.T) {
+	pack := packtest.Valid()
+	pack.Manifest["name"] = "Made-up INVALID"
+	directory := t.TempDir()
+	content := bytes.Replace(pack.JSON(t), []byte("INVALID"), []byte{0xff}, 1)
+	if err := os.WriteFile(filepath.Join(directory, "pack.json"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, problems := Check(os.DirFS(directory))
+
+	if len(problems) != 1 || problems[0].Where != "pack.json" {
+		t.Errorf("problems %v, want one at pack.json", problems)
 	}
 }
 
