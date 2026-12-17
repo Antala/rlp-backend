@@ -76,7 +76,22 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	}
 	day := flags.Arg(0)
 
-	err = backup.Restore(ctx, blobs, day, databasePath(directory))
+	// Replay and record on the restored copy, so that a restore that fails leaves the database as it was.
+	var replayed int
+	prepare := func(ctx context.Context, restored string) error {
+		rows, err := store.Open(ctx, restored)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		today := time.Now().UTC()
+		replayed, err = reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
+		if err != nil {
+			return err
+		}
+		return rows.AppendAudit(ctx, 0, "database-restore", day, today)
+	}
+	err = backup.Restore(ctx, blobs, day, databasePath(directory), prepare)
 	if errors.Is(err, backup.ErrNoBackup) {
 		return fmt.Errorf("no backup for %q", day)
 	}
@@ -89,15 +104,6 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 	}
 	defer rows.Close()
 
-	today := time.Now().UTC()
-	replayed, err := reconcile.ReplayWithdrawals(ctx, rows, blobs, today)
-	if err != nil {
-		return err
-	}
-	// TODO(#12): decide whether to replay and record on the restored copy before it replaces the database, so that a restore is never in place unrecorded.
-	if err := rows.AppendAudit(ctx, 0, "database-restore", day, today); err != nil {
-		return err
-	}
 	// A running server's hourly reconcile finishes any deletion that fails here.
 	if err := reconcile.DeleteQueued(ctx, rows, blobs); err != nil {
 		return err

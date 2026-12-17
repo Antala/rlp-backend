@@ -93,7 +93,7 @@ func TestTakeStoresTodaysCopyOfTheDatabase(t *testing.T) {
 		t.Fatalf("backups = %v, want today's", keys)
 	}
 	restored := filepath.Join(t.TempDir(), "rlp.sqlite")
-	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored); err != nil {
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored, keep); err != nil {
 		t.Fatal(err)
 	}
 	if !holds(t, open(t, restored), speaker) {
@@ -131,7 +131,7 @@ func TestTakeTwiceInADayReplacesTheFirst(t *testing.T) {
 	}
 
 	restored := filepath.Join(t.TempDir(), "rlp.sqlite")
-	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored); err != nil {
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", restored, keep); err != nil {
 		t.Fatal(err)
 	}
 	if !holds(t, open(t, restored), speaker) {
@@ -202,7 +202,7 @@ func TestRestoreReplacesTheDatabaseAndDiscardsItsLog(t *testing.T) {
 		}
 	}
 
-	if err := Restore(context.Background(), f.blobs, "2026-12-15", path); err != nil {
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", path, keep); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,7 +223,7 @@ func TestRestoreOfAMissingDayLeavesTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := Restore(context.Background(), f.blobs, "2026-12-14", path)
+	err := Restore(context.Background(), f.blobs, "2026-12-14", path, keep)
 
 	if !errors.Is(err, ErrNoBackup) {
 		t.Errorf("error = %v, want ErrNoBackup", err)
@@ -236,9 +236,97 @@ func TestRestoreOfAMissingDayLeavesTheDatabase(t *testing.T) {
 func TestRestoreRefusesADayThatIsNotADate(t *testing.T) {
 	f := newFixture(t)
 
-	err := Restore(context.Background(), f.blobs, "../rlp", filepath.Join(t.TempDir(), "rlp.sqlite"))
+	err := Restore(context.Background(), f.blobs, "../rlp", filepath.Join(t.TempDir(), "rlp.sqlite"), keep)
 
 	if !errors.Is(err, ErrNoBackup) {
 		t.Errorf("error = %v, want ErrNoBackup", err)
+	}
+}
+
+func TestRestorePreparesTheCopyBeforeItReplacesTheDatabase(t *testing.T) {
+	f := newFixture(t)
+	backedUp := f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := os.WriteFile(path, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func(ctx context.Context, restored string) error {
+		if content, _ := os.ReadFile(path); string(content) != "current" {
+			t.Error("the database was replaced before the copy was prepared")
+		}
+		rows, err := store.Open(ctx, restored)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		return rows.ReplayWithdrawal(ctx, backedUp, today)
+	}
+
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", path, prepare); err != nil {
+		t.Fatal(err)
+	}
+
+	if holds(t, open(t, path), backedUp) {
+		t.Error("what the copy was prepared with is not in the restored database")
+	}
+}
+
+func TestRestoreWhoseCopyCannotBePreparedLeavesTheDatabase(t *testing.T) {
+	f := newFixture(t)
+	f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := os.WriteFile(path, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("made-up failure")
+
+	err := Restore(context.Background(), f.blobs, "2026-12-15", path, func(context.Context, string) error { return refused })
+
+	if !errors.Is(err, refused) {
+		t.Errorf("error = %v, want the preparation's", err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "current" {
+		t.Error("the database was replaced")
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".restore-*")); len(leftovers) != 0 {
+		t.Errorf("left behind: %v", leftovers)
+	}
+}
+
+// keep prepares a restored copy by leaving it as it is.
+func keep(context.Context, string) error { return nil }
+
+func TestRestoreRefusesACopyItsPreparationLeftOpen(t *testing.T) {
+	f := newFixture(t)
+	f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := os.WriteFile(path, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	leaveOpen := func(ctx context.Context, restored string) error {
+		rows, err := store.Open(ctx, restored)
+		if err != nil {
+			return err
+		}
+		t.Cleanup(func() { rows.Close() })
+		return rows.ReplayWithdrawal(ctx, "spk-000000", today)
+	}
+
+	err := Restore(context.Background(), f.blobs, "2026-12-15", path, leaveOpen)
+
+	if !errors.Is(err, ErrCopyLeftOpen) {
+		t.Errorf("error = %v, want ErrCopyLeftOpen", err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "current" {
+		t.Error("the database was replaced")
 	}
 }
