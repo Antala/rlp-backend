@@ -203,7 +203,8 @@ func (server *Server) markSnapshotDestroyed(response http.ResponseWriter, reques
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such snapshot.")
 		return
 	}
-	err := server.rows.MarkSnapshotDestroyed(request.Context(), snapshot, server.today())
+	destroyed := store.Audit{Admin: admin.ID, Action: "snapshot-destroyed", Target: strconv.FormatInt(snapshot, 10), Day: server.today()}
+	err := server.rows.MarkSnapshotDestroyed(request.Context(), snapshot, destroyed)
 	if errors.Is(err, store.ErrSnapshotUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such snapshot.")
 		return
@@ -212,7 +213,7 @@ func (server *Server) markSnapshotDestroyed(response http.ResponseWriter, reques
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "snapshot-destroyed", strconv.FormatInt(snapshot, 10), "/admin/snapshots")
+	http.Redirect(response, request, "/admin/snapshots", http.StatusSeeOther)
 }
 
 func (server *Server) breaches(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -241,12 +242,14 @@ func (server *Server) recordBreach(response http.ResponseWriter, request *http.R
 		server.renderBreaches(response, request, admin, http.StatusBadRequest, "A summary is 1 to 2,000 characters.")
 		return
 	}
-	breach, err := server.rows.RecordBreach(request.Context(), admin.ID, noticed.Format(time.DateOnly), summary, server.today())
-	if err != nil {
+	recorded := func(breach int64) store.Audit {
+		return store.Audit{Admin: admin.ID, Action: "breach-recorded", Target: strconv.FormatInt(breach, 10), Day: server.today()}
+	}
+	if _, err := server.rows.RecordBreach(request.Context(), admin.ID, noticed.Format(time.DateOnly), summary, server.today(), recorded); err != nil {
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "breach-recorded", strconv.FormatInt(breach, 10), "/admin/breaches")
+	http.Redirect(response, request, "/admin/breaches", http.StatusSeeOther)
 }
 
 func (server *Server) auditLog(response http.ResponseWriter, request *http.Request, admin store.Admin) {

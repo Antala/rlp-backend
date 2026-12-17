@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
 
@@ -49,7 +50,7 @@ func TestBreachLogListsEntriesNewestFirstAndRefusesChange(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
 	for _, summary := range []string{"A made-up first breach", "A made-up second breach"} {
-		if _, err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", summary, now); err != nil {
+		if _, err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", summary, now, breachRecording(admin.ID)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,5 +67,37 @@ func TestBreachLogListsEntriesNewestFirstAndRefusesChange(t *testing.T) {
 		if _, err := store.database.Exec(statement); err == nil {
 			t.Errorf("%s succeeded, want it refused", statement)
 		}
+	}
+}
+
+func breachRecording(admin AdminID) func(int64) Audit {
+	return func(breach int64) Audit {
+		return Audit{Admin: admin, Action: "breach-recorded", Target: fmt.Sprintf("%d", breach), Day: now}
+	}
+}
+
+func TestRecordBreachRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+
+	breach, err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", "A made-up breach", now, breachRecording(admin.ID))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Operator", Action: "breach-recorded", Target: fmt.Sprintf("%d", breach)})
+}
+
+func TestRecordBreachIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+	failAuditEntries(t, store)
+
+	if _, err := store.RecordBreach(context.Background(), admin.ID, "2026-12-14", "A made-up breach", now, breachRecording(admin.ID)); err == nil {
+		t.Fatal("breach recorded with no audit entry")
+	}
+
+	if breaches, err := store.Breaches(context.Background()); err != nil || len(breaches) != 0 {
+		t.Errorf("breaches = %+v (%v), want none", breaches, err)
 	}
 }

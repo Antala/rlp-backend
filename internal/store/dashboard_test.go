@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Antala/rlp-backend/internal/record"
 	"github.com/Antala/rlp-backend/internal/recordtest"
@@ -171,7 +172,7 @@ func TestWithdrawalsShowWhatIsLeftToDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
 		t.Fatal(err)
 	}
 	officerWithdraws(t, store, speaker.Speaker)
@@ -197,10 +198,10 @@ func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
 	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID(), recordtest.SpeakerID()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MarkSnapshotDestroyed(context.Background(), 1, today.AddDate(0, 0, 1)); err != nil {
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today.AddDate(0, 0, 1))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +213,43 @@ func TestSnapshotsListTheRegisterAndMarkOneDestroyedOnce(t *testing.T) {
 	if !slices.Equal(snapshots, []Snapshot{{ID: 1, TakenOn: "2026-12-15", DestroyedOn: "2026-12-15", Speakers: 2}}) {
 		t.Errorf("snapshots = %+v", snapshots)
 	}
-	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, today), ErrSnapshotUnknown)
+	expectError(t, store.MarkSnapshotDestroyed(context.Background(), 2, snapshotDestruction(2, today)), ErrSnapshotUnknown)
+	if entries := count(t, store, "SELECT count(*) FROM audit_log"); entries != 2 {
+		t.Errorf("%d audit entries, want one for each marking of the known snapshot", entries)
+	}
+}
+
+func snapshotDestruction(id int64, day time.Time) Audit {
+	return Audit{Action: "snapshot-destroyed", Target: fmt.Sprintf("%d", id), Day: day}
+}
+
+func TestMarkSnapshotDestroyedRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID()}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "snapshot-destroyed", Target: "1"})
+}
+
+func TestMarkSnapshotDestroyedIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	if err := store.RecordSnapshot(context.Background(), today, []string{recordtest.SpeakerID()}); err != nil {
+		t.Fatal(err)
+	}
+	failAuditEntries(t, store)
+
+	if err := store.MarkSnapshotDestroyed(context.Background(), 1, snapshotDestruction(1, today)); err == nil {
+		t.Fatal("marked destroyed with no audit entry")
+	}
+
+	if destroyed := count(t, store, "SELECT count(*) FROM snapshots WHERE destroyed_on IS NOT NULL"); destroyed != 0 {
+		t.Error("snapshot marked destroyed")
+	}
 }
 
 func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {

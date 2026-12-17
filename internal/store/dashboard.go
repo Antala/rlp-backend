@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 )
 
 var ErrSnapshotUnknown = errors.New("store: no such snapshot")
@@ -179,10 +178,16 @@ func (store *Store) Snapshots(ctx context.Context) ([]Snapshot, error) {
 	})
 }
 
-// MarkSnapshotDestroyed records the day a snapshot was destroyed. A snapshot already marked keeps its first day.
-func (store *Store) MarkSnapshotDestroyed(ctx context.Context, id int64, today time.Time) error {
-	result, err := store.database.ExecContext(ctx, "UPDATE snapshots SET destroyed_on = coalesce(destroyed_on, ?) WHERE id = ?", day(today), id)
-	return expectOneRow(result, err, ErrSnapshotUnknown)
+// MarkSnapshotDestroyed records the audit's day as the day a snapshot was destroyed, and the audit entry with it. A snapshot already marked keeps its first day.
+func (store *Store) MarkSnapshotDestroyed(ctx context.Context, id int64, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx, "UPDATE snapshots SET destroyed_on = coalesce(destroyed_on, ?) WHERE id = ?", day(audit.Day), id)
+		if err := expectOneRow(result, err, ErrSnapshotUnknown); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }
 
 func expectOneRow(result sql.Result, err, none error) error {

@@ -402,7 +402,7 @@ func TestWithdrawalsPageShowsHowFarEachWithdrawalHasGone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.rows.MarkSnapshotDestroyed(context.Background(), 2, start); err != nil {
+	if err := f.rows.MarkSnapshotDestroyed(context.Background(), 2, store.Audit{Action: "snapshot-destroyed", Target: "2", Day: start}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.rows.WithdrawSpeaker(context.Background(), speaker.Speaker, store.Audit{Action: "speaker-withdraw", Target: speaker.Speaker, Day: start}); err != nil {

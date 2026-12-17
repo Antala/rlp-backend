@@ -201,7 +201,7 @@ func TestRemoveAdminKeepsTheirNameInTheAuditAndBreachLogs(t *testing.T) {
 	if err := store.AppendAudit(context.Background(), leaving, "sign-in", "admin 1", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RecordBreach(context.Background(), leaving, "2026-12-14", "Made-up breach", now); err != nil {
+	if _, err := store.RecordBreach(context.Background(), leaving, "2026-12-14", "Made-up breach", now, breachRecording(leaving)); err != nil {
 		t.Fatal(err)
 	}
 
