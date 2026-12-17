@@ -193,6 +193,11 @@ func TestCheckRefusesEachBrokenRuleSayingWhich(t *testing.T) {
 			files := p.Manifest["files"].([]any)
 			files[0].(map[string]any)["bytes"] = FilesLimit
 		}, []string{"files", "64 MiB"}},
+		"sizes that wrap when added": {func(p packtest.Pack) {
+			for _, file := range p.Manifest["files"].([]any) {
+				file.(map[string]any)["bytes"] = int64(1) << 62
+			}
+		}, []string{"64 MiB"}},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {

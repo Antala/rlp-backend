@@ -201,6 +201,11 @@ func (c *checker) listing(root object) ([]File, map[string]bool) {
 			c.add(entry.at("bytes"), "expected a positive size")
 			sizeOK = false
 		}
+		// Refuse a file over the limit before adding it, so that the total cannot wrap around.
+		if sizeOK && size > FilesLimit {
+			c.add(entry.at("bytes"), "the file holds more than 64 MiB")
+			sizeOK = false
+		}
 		checksum, checksumOK := checksum(entry)
 		if !pathOK || !sizeOK || !checksumOK {
 			continue
