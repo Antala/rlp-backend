@@ -146,7 +146,7 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 		return err
 	}
 	// Opening a copy that something else deleted creates an empty database in its place.
-	// TODO: hold a lock in the data directory for the whole restore, so that nothing can replace the copy between this check and the rename.
+	// TODO(#19): hold a lock in the data directory for the whole restore, so that nothing can replace the copy between this check and the rename.
 	prepared, err := os.Stat(temporary.Name())
 	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(written, prepared) {
 		return ErrCopyReplaced
@@ -164,6 +164,7 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 	}
 
 	// A log left from the replaced database would be applied to the restored one.
+	// TODO(#19): checkpoint the replaced database, or refuse while its log is not empty, so that it stays whole whatever stops the rename.
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
