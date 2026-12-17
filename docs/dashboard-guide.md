@@ -189,7 +189,7 @@ If the phone that recorded them is at hand, the speaker can withdraw in the app;
 2. **Data steward:** on Withdrawals, find the speaker's row. If **Snapshots holding them** shows a snapshot not yet destroyed, delete that snapshot's copies, and anything built from them, then mark it destroyed on Snapshots. The page counts how many snapshots hold the speaker, not which: every snapshot taken on or before the withdrawal day and not yet destroyed may be one of them.
 3. **Data steward:** come back until every column on the row is done. Backups age out by themselves on the day shown.
 
-TODO: name, on the Withdrawals page, the snapshots that hold each withdrawn speaker.
+TODO: name, on the Withdrawals page, the snapshots that hold each withdrawn speaker (issue Antala/rlp-backend#22).
 
 ### A phone rejoins after the server was restored
 
