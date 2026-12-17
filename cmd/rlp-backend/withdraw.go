@@ -24,11 +24,11 @@ func withdraw(ctx context.Context, arguments []string, getenv func(string) strin
 		return fmt.Errorf("%w: give one speaker number, such as spk-3fa29c", errUsage)
 	}
 	speaker := flags.Arg(0)
-	rows, blobs, err := openData(ctx, getenv)
+	rows, blobs, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	if err := rows.WithdrawSpeaker(ctx, speaker, store.Audit{Action: "speaker-withdraw", Target: speaker, Day: time.Now().UTC()}); err != nil {
 		return err

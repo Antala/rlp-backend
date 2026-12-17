@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 //go:embed migrations/*.sql
@@ -37,6 +39,7 @@ var (
 	ErrUnauthorised     = errors.New("store: unknown, used or expired credential")
 	ErrRevoked          = errors.New("store: revoked device")
 	ErrDeviceUnknown    = errors.New("store: no such device")
+	ErrDamaged          = errors.New("store: damaged database")
 )
 
 type Store struct {
@@ -101,6 +104,34 @@ func migrate(ctx context.Context, database *sql.DB) error {
 
 func (store *Store) Close() error {
 	return store.database.Close()
+}
+
+// Checkpoint moves what the write-ahead log of the database at path holds into the database file, and empties the log.
+// It neither creates nor migrates the database, and nothing else may be writing to it.
+// It fails with ErrDamaged when SQLite cannot read the file as a database.
+func Checkpoint(ctx context.Context, path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	database, err := sql.Open("sqlite", "file:"+path+"?mode=rw")
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	var busy, logged, moved int
+	err = database.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved)
+	var failure *sqlite.Error
+	if errors.As(err, &failure) && (failure.Code()&0xff == sqlite3.SQLITE_NOTADB || failure.Code()&0xff == sqlite3.SQLITE_CORRUPT) {
+		return fmt.Errorf("%w: %v", ErrDamaged, err)
+	}
+	if err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("store: the database is in use, so its log could not be emptied")
+	}
+	return database.Close()
 }
 
 // inTransaction commits when work succeeds and rolls back otherwise.

@@ -56,11 +56,11 @@ func adminInvite(ctx context.Context, arguments []string, getenv func(string) st
 	if err != nil {
 		return err
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	invitation, err := admin.Invite(ctx, rows, *name, roles, dashboard, time.Now())
 	if err != nil {
@@ -74,11 +74,11 @@ func adminInvites(ctx context.Context, arguments []string, getenv func(string) s
 	if err := parseFlags(flag.NewFlagSet("admin invites", flag.ContinueOnError), arguments); err != nil {
 		return err
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	invites, err := rows.OpenInvites(ctx, time.Now())
 	if err != nil {
@@ -101,11 +101,11 @@ func adminRevokeInvite(ctx context.Context, arguments []string, getenv func(stri
 	if *id <= 0 {
 		return fmt.Errorf("%w: give the invitation's number with --id, as admin invites shows it", errUsage)
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	name, err := admin.RevokeInvite(ctx, rows, store.InviteID(*id), time.Now())
 	if err != nil {
@@ -119,11 +119,11 @@ func adminList(ctx context.Context, arguments []string, getenv func(string) stri
 	if err := parseFlags(flag.NewFlagSet("admin list", flag.ContinueOnError), arguments); err != nil {
 		return err
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	admins, err := rows.Admins(ctx)
 	if err != nil {
@@ -147,11 +147,11 @@ func adminRemove(ctx context.Context, arguments []string, getenv func(string) st
 	if *id <= 0 {
 		return fmt.Errorf("%w: give the admin's number with --id, as admin list shows it", errUsage)
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	if err := admin.Remove(ctx, rows, store.AdminID(*id), *allowLast, time.Now()); err != nil {
 		return explainLastHolder(err)
@@ -175,11 +175,11 @@ func adminRoles(ctx context.Context, arguments []string, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("%w: --role: %v", errUsage, err)
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	if err := admin.SetRoles(ctx, rows, store.AdminID(*id), roles, *allowLast, time.Now()); err != nil {
 		return explainLastHolder(err)

@@ -24,11 +24,11 @@ func takeBackup(ctx context.Context, arguments []string, getenv func(string) str
 	if err != nil {
 		return err
 	}
-	rows, blobs, err := openData(ctx, getenv)
+	rows, blobs, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	return backUp(ctx, rows, blobs, directory, time.Now())
 }
@@ -75,6 +75,12 @@ func restore(ctx context.Context, arguments []string, getenv func(string) string
 		return listBackups(ctx, blobs)
 	}
 	day := flags.Arg(0)
+	held, err := takeDataDirectory(directory)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+
 	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
 		return err
 	}

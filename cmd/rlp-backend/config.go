@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/lock"
 	"github.com/Antala/rlp-backend/internal/store"
 )
 
@@ -64,20 +66,55 @@ func openS3(getenv func(string) string) (blob.Store, error) {
 }
 
 // openData opens the database and blob store under RLP_DATA, creating them if need be.
-func openData(ctx context.Context, getenv func(string) string) (*store.Store, blob.Store, error) {
+// It shares the data directory with every other command but restore until release is called, which also closes the database.
+func openData(ctx context.Context, getenv func(string) string) (rows *store.Store, blobs blob.Store, release func(), err error) {
 	directory, err := dataDirectory(getenv)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	blobs, err := openBlobs(getenv, directory)
+	blobs, err = openBlobs(getenv, directory)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	rows, err := store.Open(ctx, databasePath(directory))
+	held, err := shareDataDirectory(directory)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return rows, blobs, nil
+	rows, err = store.Open(ctx, databasePath(directory))
+	if err != nil {
+		held.Close()
+		return nil, nil, nil, err
+	}
+	release = func() {
+		rows.Close()
+		held.Close()
+	}
+	return rows, blobs, release, nil
+}
+
+// errInUse is a data directory that a restore holds, or that something holds while a restore is wanted.
+var errInUse = errors.New("RLP_DATA is in use, and a restore needs it to itself")
+
+// takeDataDirectory keeps every other command out of directory until the returned closer is closed.
+func takeDataDirectory(directory string) (io.Closer, error) {
+	held, err := lock.Take(lockPath(directory))
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errInUse
+	}
+	return held, err
+}
+
+// shareDataDirectory keeps any restore out of directory until the returned closer is closed.
+func shareDataDirectory(directory string) (io.Closer, error) {
+	held, err := lock.Share(lockPath(directory))
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errInUse
+	}
+	return held, err
+}
+
+func lockPath(directory string) string {
+	return filepath.Join(directory, "rlp.lock")
 }
 
 func databasePath(directory string) string {

@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -364,5 +367,184 @@ func TestEachTickDeletesTheJoinCodesExpiredByThen(t *testing.T) {
 
 	if held := enrolments(t, filepath.Join(env["RLP_DATA"], "rlp.sqlite")); held != 1 {
 		t.Errorf("database holds %d join codes, want only the one not yet expired", held)
+	}
+}
+
+// givenRestoreUnderway starts a restore of today's backup that waits part-way until finish is called, and finish returns its status.
+// The backup is a named pipe, so the restore waits in reading it.
+func givenRestoreUnderway(t *testing.T, env environment) (finish func() int) {
+	t.Helper()
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	backedUp := backupPath(env, today())
+	content, err := os.ReadFile(backedUp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(backedUp); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(backedUp, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		status, _, errorOutput := runCommand(t, env, "restore", today())
+		if status != 0 {
+			t.Logf("restore: %s", errorOutput)
+		}
+		done <- status
+	}()
+
+	// Opening the pipe to write succeeds only once the restore has opened it to read.
+	for range 250 {
+		probe, err := os.OpenFile(backedUp, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if errors.Is(err, syscall.ENXIO) {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Write through a blocking handle, which the pipe's reader lets open at once.
+		pipe, err := os.OpenFile(backedUp, os.O_WRONLY, 0)
+		probe.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() int {
+			if _, err := pipe.Write(content); err != nil {
+				t.Fatal(err)
+			}
+			if err := pipe.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return <-done
+		}
+	}
+	t.Fatal("the restore did not read the backup")
+	return nil
+}
+
+// serveBriefly runs serve on free local ports for a second, and returns its status and error output.
+// A server that starts is stopped at the end of the second, and has status 0.
+func serveBriefly(t *testing.T, env environment) (int, string) {
+	t.Helper()
+	env["RLP_LISTEN"] = freeAddress(t)
+	env["RLP_ADMIN_LISTEN"] = freeAddress(t)
+	env["RLP_ADMIN_URL"] = "http://localhost"
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var errorOutput bytes.Buffer
+	status := run(ctx, []string{"serve"}, env.get, &bytes.Buffer{}, &errorOutput)
+	return status, errorOutput.String()
+}
+
+func expectInUse(t *testing.T, status int, errorOutput string) {
+	t.Helper()
+	if status != 1 || !strings.Contains(errorOutput, "in use") {
+		t.Errorf("status %d, output %q; want 1 saying the data directory is in use", status, errorOutput)
+	}
+}
+
+func TestServeRefusesToStartWhileARestoreRuns(t *testing.T) {
+	env := newEnvironment(t)
+	finish := givenRestoreUnderway(t, env)
+
+	status, errorOutput := serveBriefly(t, env)
+
+	if restored := finish(); restored != 0 {
+		t.Errorf("restore: status %d", restored)
+	}
+	expectInUse(t, status, errorOutput)
+}
+
+func TestRestoreRefusesToStartWhileAnotherRuns(t *testing.T) {
+	env := newEnvironment(t)
+	finish := givenRestoreUnderway(t, env)
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	if err := os.WriteFile(backupPath(env, yesterday), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	status, _, errorOutput := runCommand(t, env, "restore", yesterday)
+
+	if restored := finish(); restored != 0 {
+		t.Errorf("first restore: status %d", restored)
+	}
+	expectInUse(t, status, errorOutput)
+}
+
+func TestRestoreRefusesToStartWhileServeRuns(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	startServe(t, env)
+
+	status, _, errorOutput := runCommand(t, env, "restore", today())
+
+	expectInUse(t, status, errorOutput)
+}
+
+func TestServeStartsOnceARestoreHasFinished(t *testing.T) {
+	env := newEnvironment(t)
+	finish := givenRestoreUnderway(t, env)
+	if status := finish(); status != 0 {
+		t.Fatalf("restore: status %d", status)
+	}
+
+	startServe(t, env)
+}
+
+func TestDatabaseCommandsRefuseToStartWhileARestoreRuns(t *testing.T) {
+	commands := [][]string{
+		{"enrol", "--label", "Phone 2"},
+		{"withdraw", "spk-000000"},
+		{"admin", "list"},
+		{"backup"},
+		{"snapshot", "--out", "snapshot.zip"},
+	}
+	for _, command := range commands {
+		t.Run(command[0], func(t *testing.T) {
+			env := newEnvironment(t)
+			if command[0] == "snapshot" {
+				command[2] = filepath.Join(t.TempDir(), command[2])
+			}
+			finish := givenRestoreUnderway(t, env)
+
+			status, _, errorOutput := runCommand(t, env, command...)
+
+			if restored := finish(); restored != 0 {
+				t.Errorf("restore: status %d", restored)
+			}
+			expectInUse(t, status, errorOutput)
+		})
+	}
+}
+
+func TestRestoreRefusesToStartWhileAnotherCommandRuns(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	held, err := shareDataDirectory(env["RLP_DATA"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	status, _, errorOutput := runCommand(t, env, "restore", today())
+
+	expectInUse(t, status, errorOutput)
+}
+
+func TestDatabaseCommandsRunAlongsideServe(t *testing.T) {
+	env := newEnvironment(t)
+	startServe(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "admin", "list"); status != 0 {
+		t.Errorf("admin list: status %d: %s", status, errorOutput)
 	}
 }

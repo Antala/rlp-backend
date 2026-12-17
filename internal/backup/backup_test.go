@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -385,5 +386,132 @@ func TestRemoveInterruptedDeletesOnlyARestoresCopy(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(directory, name)); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s kept: %v", name, err)
 		}
+	}
+}
+
+// givenDatabaseWithLog leaves at path a database whose made-up speaker is held only in its write-ahead log, as a killed server would, and returns the speaker's id.
+func givenDatabaseWithLog(t *testing.T, path string) string {
+	t.Helper()
+	running := filepath.Join(t.TempDir(), "rlp.sqlite")
+	rows := open(t, running)
+	device, err := rows.CreateDevice(context.Background(), "Phone 1", []byte("token hash"), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	speaker := recordtest.Speaker()
+	if _, err := rows.PutSpeaker(context.Background(), device, speaker, today); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		content, err := os.ReadFile(running + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+suffix, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	withoutLog := filepath.Join(t.TempDir(), "rlp.sqlite")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(withoutLog, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if holds(t, open(t, withoutLog), speaker.Speaker) {
+		t.Fatal("the speaker is in the database file, not only in its log")
+	}
+	return speaker.Speaker
+}
+
+func TestRestoreWhoseRenameFailsLeavesTheDatabaseWithWhatItsLogHeld(t *testing.T) {
+	f := newFixture(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	logged := givenDatabaseWithLog(t, path)
+	failed := errors.New("made-up rename failure")
+	rename = func(string, string) error { return failed }
+	t.Cleanup(func() { rename = os.Rename })
+
+	err := Restore(context.Background(), f.blobs, "2026-12-15", path, keep)
+
+	if !errors.Is(err, failed) {
+		t.Errorf("error = %v, want the rename's", err)
+	}
+	if !holds(t, open(t, path), logged) {
+		t.Error("the database lost what its log held")
+	}
+}
+
+func TestRestoreReplacesADatabaseTooDamagedToRead(t *testing.T) {
+	f := newFixture(t)
+	backedUp := f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	open(t, path).Close()
+	damaged, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := damaged.WriteAt(bytes.Repeat([]byte{0xff}, 100), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := damaged.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+"-wal", []byte("made-up log"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Restore(context.Background(), f.blobs, "2026-12-15", path, keep); err != nil {
+		t.Fatal(err)
+	}
+
+	if !holds(t, open(t, path), backedUp) {
+		t.Error("the restored database does not hold the backed-up speaker")
+	}
+}
+
+func TestRestoreRefusesWhileTheDatabaseIsBeingRead(t *testing.T) {
+	f := newFixture(t)
+	backedUp := f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	logged := givenDatabaseWithLog(t, path)
+	reader, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	reading, err := reader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables int
+	if err := reading.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+
+	err = Restore(context.Background(), f.blobs, "2026-12-15", path, keep)
+
+	if err == nil {
+		t.Error("restore succeeded, want it refused while the database is read")
+	}
+	if _, err := os.Stat(path + "-wal"); err != nil {
+		t.Errorf("the log was removed: %v", err)
+	}
+	reading.Rollback()
+	reader.Close()
+	rows := open(t, path)
+	if !holds(t, rows, logged) || holds(t, rows, backedUp) {
+		t.Error("the database was replaced")
 	}
 }

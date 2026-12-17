@@ -18,6 +18,7 @@ internal/httplog     log each failed request by route pattern, status and durati
 internal/reconcile   make the blob store match the rows
 internal/snapshot    write the export zip for rlp-asr
 internal/backup      daily database copies in the blob store, kept 30 days, and restore
+internal/lock        hold a file alone or shared, across processes, so that a restore has the data directory to itself
 docs/api.md          the device API contract
 docs/deploy.md       running it: compose, Kubernetes, OpenTofu; backups and restore
 compose.yaml         backend and Caddy; the dev profile adds MinIO
