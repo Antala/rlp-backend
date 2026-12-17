@@ -18,7 +18,7 @@ func (server *Server) getPack(response http.ResponseWriter, request *http.Reques
 	}
 	file, err := os.OpenInRoot(live.Directory, path)
 	if err != nil {
-		// A publish deleted this version after the request read it; the phone fetches again.
+		// A publish deleted this version after the request read it; the phone installs nothing, and the person tries again.
 		writeError(response, http.StatusNotFound, "not_found", "There is no such file in the language pack.", "")
 		return
 	}

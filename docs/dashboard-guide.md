@@ -176,14 +176,14 @@ An entry cannot be changed or deleted. To correct one, record a new entry that s
 
 The language pack is what phones install to use the language: its prompts, pictures, font and the consent explanation speakers hear. Phones download it from the server, without joining, so anyone with the server's address can read it. A phone given a join code installs the pack first.
 
-The page shows the pack published now: its language, version, format, consent explanation version and how many files it holds.
+The page shows the pack published now: its language, version, format, consent explanation version and how many files it holds. If it says no pack is published when one was, the published pack failed its check when the server started, for example after the server was updated with stricter checks; the server log says so. Publish it again, or a fixed version.
 
 To publish a new version:
 
 1. Get the pack as a zip with `pack.json` at its top, holding only `pack.json` and the files it lists. Whoever writes the pack can check it first with `rlp-backend pack check <the zip>`.
 2. Under **Pack zip**, choose the file, then **Check and publish**.
 
-If the pack passes every check, it replaces the published one at once. Phones that install it from then on get the new version. If it fails, nothing changes, and the page lists each problem, such as a picture with no credit or a file whose checksum does not match, for whoever wrote the pack to fix. A zip holding a file that `pack.json` does not list is refused; the page says how many such files there are but never their names, since such a file could be anything zipped by mistake, even a recording.
+If the pack passes every check, it replaces the published one at once. Phones that install it from then on get the new version. If it fails, nothing changes, and the page lists each problem, such as a picture with no credit or a file whose checksum does not match, for whoever wrote the pack to fix. Every upload is in the audit log, as `pack-published` or `pack-refused`, written before the pack goes live; in the rare case that the server then fails to store the pack, the log says published and the page still shows the old version, so publish again. A zip holding a file that `pack.json` does not list is refused; the page says how many such files there are but never their names, since such a file could be anything zipped by mistake, even a recording.
 
 The pack carries the consent explanation, so a new explanation needs a new consent explanation version, and the community decides who may publish one. TODO(Toby): confirm the role that publishes packs.
 
