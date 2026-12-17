@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,6 +12,9 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/Antala/rlp-backend/internal/credential"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 func (f *fixture) postJSON(t *testing.T, path string, body []byte) *httptest.ResponseRecorder {
@@ -277,4 +281,16 @@ func TestAuthInviteWorksUntilTheEndOfTheNextDay(t *testing.T) {
 	f.clock.Advance(time.Minute)
 
 	expectStatus(t, f.get(t, "/admin/invite/"+invite, ""), http.StatusNotFound)
+}
+
+func TestAuthRestartDeletesEverySession(t *testing.T) {
+	f := newFixture(t)
+	session := f.signIn(t, RoleOperator)
+
+	f.restart(t)
+
+	_, err := f.rows.Session(t.Context(), credential.Hash(session))
+	if !errors.Is(err, store.ErrUnauthorised) {
+		t.Errorf("session after a restart: %v, want it deleted", err)
+	}
 }

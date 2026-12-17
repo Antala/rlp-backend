@@ -9,7 +9,7 @@ import (
 const freshSignIn = 5 * time.Minute
 
 // proofs holds when a passkey was last used on each session, by session token hash.
-// They are kept in memory only, so that no record carries a clock time; after a restart every session must prove a passkey again.
+// They are kept in memory only, so that no record carries a clock time.
 type proofs struct {
 	mutex     sync.Mutex
 	bySession map[string]time.Time

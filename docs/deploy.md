@@ -132,6 +132,8 @@ To go back, put the previous digest back in `.env` and run step 3 again.
 
 The server copies its database once when it starts and then every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old. So 30 days after a speaker withdraws, no backup holds them. The Withdrawals page shows that date.
 
+Copies made before the server kept session and invitation expiry out of the database still hold those expiry times, to the second, until they too are 30 days old. To be rid of them sooner, delete those copies from the blob store.
+
 Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session. They age out with the rest, 30 days after they were made.
 
 - **With a bucket** (`RLP_BLOB=s3`), the backups are in the bucket, away from the server.

@@ -723,7 +723,7 @@ func TestDeleteSessionsEndsEverySession(t *testing.T) {
 func TestInviteOpenDaysAreUTCWhateverTheCallersZone(t *testing.T) {
 	store := openStore(t)
 	givenInvite(t, store, []byte("invite"), now)
-	// 2026-12-16 20:00 UTC, which is already 2026-12-17 in Nelson.
+	// 2026-12-16 20:00 UTC, which is already 2026-12-17 in UTC+13.
 	nextDayInUTC := time.Date(2026, 12, 17, 9, 0, 0, 0, time.FixedZone("NZDT", 13*60*60))
 
 	if _, err := store.Invite(context.Background(), []byte("invite"), nextDayInUTC); err != nil {
@@ -731,5 +731,45 @@ func TestInviteOpenDaysAreUTCWhateverTheCallersZone(t *testing.T) {
 	}
 	if invites, err := store.OpenInvites(context.Background(), nextDayInUTC); err != nil || len(invites) != 1 {
 		t.Errorf("open invites = %+v (%v), want it listed", invites, err)
+	}
+}
+
+func TestOpenInvitationsAndSessionsSurviveDroppingTheirExpiry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range migrations[:12] {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range []string{
+		"PRAGMA user_version = 12",
+		"INSERT INTO admins (id, name, roles, user_handle, created_on, invited_on) VALUES (1, 'Made-up Admin', 'operator', x'01', '2026-12-15', '2026-12-15')",
+		fmt.Sprintf("INSERT INTO admin_sessions (token_hash, admin_id, expires_at) VALUES (x'02', 1, %d)", now.Add(time.Hour).Unix()),
+		fmt.Sprintf("INSERT INTO admin_invites (token_hash, name, roles, expires_at, invited_on) VALUES (x'03', 'Made-up Invitee', 'guardian', %d, '2026-12-15')", now.Add(time.Hour).Unix()),
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database.Close()
+
+	store, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if columns := count(t, store, "SELECT count(*) FROM pragma_table_info('admin_sessions') WHERE name = 'expires_at'") + count(t, store, "SELECT count(*) FROM pragma_table_info('admin_invites') WHERE name = 'expires_at'"); columns != 0 {
+		t.Errorf("%d expires_at columns remain, want none", columns)
+	}
+	if found, err := store.Session(context.Background(), []byte{0x02}); err != nil || found.ID != 1 {
+		t.Errorf("session: admin %d (%v), want it kept", found.ID, err)
+	}
+	if invite, err := store.Invite(context.Background(), []byte{0x03}, now); err != nil || invite.Name != "Made-up Invitee" {
+		t.Errorf("invite = %+v (%v), want it still open", invite, err)
 	}
 }
