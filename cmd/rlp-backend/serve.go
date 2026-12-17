@@ -176,7 +176,7 @@ func reconcileHourly(ctx context.Context, handler *api.Server, logger *slog.Logg
 	}
 }
 
-// emptyLogOnTick empties the database's log on each tick, which a withdrawal could not do while a reader held the log.
+// emptyLogOnTick empties the database's log on each tick, so that rows a withdrawal deleted while a reader held the log leave it within the hour.
 func emptyLogOnTick(ctx context.Context, rows *store.Store, ticks <-chan time.Time, logger *slog.Logger) {
 	for {
 		select {

@@ -180,7 +180,7 @@ func inWithdrawal[T any](ctx context.Context, database *sql.DB, work func(*sql.T
 	if err != nil {
 		return result, err
 	}
-	emptyLog(ctx, database)
+	_ = emptyLog(ctx, database)
 	return result, nil
 }
 
