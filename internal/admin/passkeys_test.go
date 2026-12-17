@@ -321,8 +321,13 @@ func TestPasskeysAnotherAdminsPasskeyCannotBeRemoved(t *testing.T) {
 	_, session := f.register(t, f.invite(t, RoleGuardian))
 	f.addPasskey(t, session, "work laptop")
 
-	expectStatus(t, f.post(t, "/admin/passkeys/remove", session, removeForm(others)), http.StatusNotFound)
-	expectStatus(t, f.post(t, "/admin/passkeys/remove", session, url.Values{"credential": {"not base64!"}}), http.StatusNotFound)
+	for _, form := range []url.Values{removeForm(others), {"credential": {"not base64!"}}} {
+		response := f.post(t, "/admin/passkeys/remove", session, form)
+		expectStatus(t, response, http.StatusNotFound)
+		if !strings.Contains(response.Body.String(), "You have no such passkey.") {
+			t.Errorf("%v: no passkey message in:\n%s", form, response.Body.String())
+		}
+	}
 
 	expectStatus(t, f.signInWith(t, others), http.StatusOK)
 }

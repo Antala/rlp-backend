@@ -212,7 +212,7 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 ### An admin leaves, or loses their passkey
 
-An admin who has lost a passkey but has a second one signs in with that and removes the lost one, as [Remove a passkey](#remove-a-passkey) describes. One who has lost every passkey needs a new invitation from whoever runs the server.
+An admin who has lost a passkey but has a second one signs in with that and removes the lost one, as [Remove a passkey](#remove-a-passkey) describes. Removing it does not sign out anyone already signed in with it, so if it may have been used, also tell whoever runs the server, as below. One who has lost every passkey needs a new invitation from whoever runs the server.
 
 When an admin leaves, or a passkey may be in someone else's hands, tell whoever runs the server. They remove that admin's account from the command line: its passkeys stop working and any open session goes back to the sign-in page on its next click. An admin who accepted two invitations has two accounts, so both are removed. If a passkey may be in someone else's hands, also record it in the Breach log, and look through the Audit log for sign-ins you do not recognise.
 

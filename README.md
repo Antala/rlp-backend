@@ -54,7 +54,7 @@ The dashboard shows what the server holds in aggregate, and lets each role do it
 | Snapshots: the register; mark one destroyed | | yes | | |
 | Breach log | | | yes | |
 | Audit log | | yes | yes | |
-| Passkeys: your own, by name and day added; add one | yes | yes | yes | yes |
+| Passkeys: your own, by name and day added; add or remove one | yes | yes | yes | yes |
 
 - **Guardians see totals only:** an admin whose only role is guardian sees the Overview's totals (speakers, withdrawn, recordings, recordings with audio, hours and checks) and no breakdown, so no small group can be worked out by subtraction. Each total is rounded to the nearest 5, except that a count from 1 to 4 shows as "fewer than 5" and 0 as 0; hours are rounded to the nearest whole hour, and hidden where their count is from 1 to 4. Other roles see exact numbers and every breakdown.
 - **Admins** are invited from the command line only, so no one can grant themselves a role through the dashboard. `admin invite --name NAME --role ROLES` prints a URL that works once, until the end of the day after it was made (UTC); whoever opens it creates a passkey and is signed in. `admin invites` lists the invitations not yet used or expired, and `admin revoke-invite --id N` makes one stop working. An admin may hold several roles, comma-separated. `admin remove --id N` deletes an admin's passkeys and ends their sessions, keeping their name in the audit and breach logs; `admin roles --id N --role ROLES` replaces their roles and ends their sessions. Neither leaves a role with no admin unless given `--allow-last`.

@@ -58,7 +58,8 @@ func (server *Server) passkeys(response http.ResponseWriter, request *http.Reque
 	server.render(response, http.StatusOK, "passkeys", view{Title: "Your passkeys", Admin: &admin, Content: rows})
 }
 
-// removePasskey sends an admin whose sign-in is no longer fresh to confirm it is them first, so that a stolen session cannot choose which of their passkeys remain.
+// removePasskey removes one of the signed-in admin's own passkeys, other than their last.
+// An admin whose sign-in is no longer fresh confirms it is them first, so that a stolen session cannot choose which of their passkeys remain.
 func (server *Server) removePasskey(response http.ResponseWriter, request *http.Request, session session) {
 	if !server.fresh(session) {
 		http.Redirect(response, request, "/admin/passkeys/confirm", http.StatusSeeOther)
