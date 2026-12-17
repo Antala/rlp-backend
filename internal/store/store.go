@@ -71,7 +71,7 @@ func readMigrations() []string {
 
 // Open opens or creates the database at path and brings its schema up to date.
 func Open(ctx context.Context, path string) (*Store, error) {
-	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=secure_delete(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -119,8 +119,7 @@ func Checkpoint(ctx context.Context, path string) error {
 	}
 	defer database.Close()
 
-	var busy, logged, moved int
-	err = database.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved)
+	err = emptyLog(ctx, database)
 	var failure *sqlite.Error
 	if errors.As(err, &failure) && (failure.Code()&0xff == sqlite3.SQLITE_NOTADB || failure.Code()&0xff == sqlite3.SQLITE_CORRUPT) {
 		return fmt.Errorf("%w: %v", ErrDamaged, err)
@@ -128,10 +127,19 @@ func Checkpoint(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	return database.Close()
+}
+
+// emptyLog moves the write-ahead log into the database file and truncates the log.
+func emptyLog(ctx context.Context, database *sql.DB) error {
+	var busy, logged, moved int
+	if err := database.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved); err != nil {
+		return err
+	}
 	if busy != 0 {
 		return errors.New("store: the database is in use, so its log could not be emptied")
 	}
-	return database.Close()
+	return nil
 }
 
 // inTransaction commits when work succeeds and rolls back otherwise.
@@ -148,6 +156,16 @@ func inTransaction[T any](ctx context.Context, database *sql.DB, work func(*sql.
 		return zero, err
 	}
 	return result, transaction.Commit()
+}
+
+// inWithdrawal runs work as inTransaction does, then empties the log, whose earlier pages still hold the rows work deleted.
+// An error after the commit leaves the withdrawal done.
+func inWithdrawal[T any](ctx context.Context, database *sql.DB, work func(*sql.Tx) (T, error)) (T, error) {
+	result, err := inTransaction(ctx, database, work)
+	if err != nil {
+		return result, err
+	}
+	return result, emptyLog(ctx, database)
 }
 
 func day(date time.Time) string {

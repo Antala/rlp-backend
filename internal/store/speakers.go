@@ -13,7 +13,7 @@ import (
 // PutSpeaker stores, replaces or withdraws a speaker owned by device.
 func (store *Store) PutSpeaker(ctx context.Context, device DeviceID, speaker record.Speaker, today time.Time) (Result, error) {
 	if speaker.Withdrawn {
-		return inTransaction(ctx, store.database, func(transaction *sql.Tx) (Result, error) {
+		return inWithdrawal(ctx, store.database, func(transaction *sql.Tx) (Result, error) {
 			return withdraw(ctx, transaction, device, speaker, today)
 		})
 	}
@@ -95,7 +95,7 @@ func withdraw(ctx context.Context, transaction *sql.Tx, device DeviceID, withdra
 // WithdrawSpeaker withdraws a speaker on a privacy officer's word, as of the audit's day, deleting what the server holds as a phone's withdrawal would, and records the audit entry with it.
 // A speaker the server never held gets a tombstone with no device, so that every device is refused that id.
 func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, audit Audit) error {
-	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+	_, err := inWithdrawal(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		if err := withdrawSpeaker(ctx, transaction, speaker, audit.Day); err != nil {
 			return struct{}{}, err
 		}
@@ -106,7 +106,7 @@ func (store *Store) WithdrawSpeaker(ctx context.Context, speaker string, audit A
 
 // ReplayWithdrawal withdraws, as of today, a speaker whose withdrawal a database restored from backup does not hold, as WithdrawSpeaker would.
 func (store *Store) ReplayWithdrawal(ctx context.Context, speaker string, today time.Time) error {
-	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+	_, err := inWithdrawal(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		return struct{}{}, withdrawSpeaker(ctx, transaction, speaker, today)
 	})
 	return err
