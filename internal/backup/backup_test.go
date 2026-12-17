@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -474,5 +475,43 @@ func TestRestoreReplacesADatabaseTooDamagedToRead(t *testing.T) {
 
 	if !holds(t, open(t, path), backedUp) {
 		t.Error("the restored database does not hold the backed-up speaker")
+	}
+}
+
+func TestRestoreRefusesWhileTheDatabaseIsBeingRead(t *testing.T) {
+	f := newFixture(t)
+	backedUp := f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	logged := givenDatabaseWithLog(t, path)
+	reader, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	reading, err := reader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables int
+	if err := reading.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+
+	err = Restore(context.Background(), f.blobs, "2026-12-15", path, keep)
+
+	if err == nil {
+		t.Error("restore succeeded, want it refused while the database is read")
+	}
+	if _, err := os.Stat(path + "-wal"); err != nil {
+		t.Errorf("the log was removed: %v", err)
+	}
+	reading.Rollback()
+	reader.Close()
+	rows := open(t, path)
+	if !holds(t, rows, logged) || holds(t, rows, backedUp) {
+		t.Error("the database was replaced")
 	}
 }
