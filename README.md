@@ -25,7 +25,7 @@ go run ./cmd/rlp-backend withdraw spk-3fa29c     # delete everything held from a
 go run ./cmd/rlp-backend snapshot --out snap.zip # everything held, as an export zip for rlp-asr
 go run ./cmd/rlp-backend backup                  # store today's copy of the database; serve does this daily
 go run ./cmd/rlp-backend restore 2026-12-14      # with serve stopped: restore a day's backup, then replay later withdrawals
-go run ./cmd/rlp-backend pack check packs/karenni # check a language pack, a directory or zip; needs no RLP_DATA
+go run ./cmd/rlp-backend pack check <pack>       # check a language pack, a directory or zip, such as packs/karenni in rlp-app; needs no RLP_DATA
 ```
 
 A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
