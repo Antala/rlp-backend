@@ -7,6 +7,9 @@ cmd/rlp-backend      the binary and its commands
 internal/record      parse and check export rows; pure
 internal/wav         check a WAV header; pure
 internal/wavtest     generated sine WAVs for tests
+internal/pack        check a language pack against the app's rules, and unzip an uploaded one; pure but for the files
+internal/packtest    made-up language packs for tests
+internal/packstore   the published language pack, replaced whole
 internal/recordtest  made-up rows with random ids for tests
 internal/store       SQLite rows, ownership, withdrawal and tombstones
 internal/blob        audio and spoken consent by key
@@ -25,9 +28,10 @@ compose.yaml         backend and Caddy; the dev profile adds MinIO
 deploy/              Caddyfile, kubernetes/ (Kustomize), tofu/ (Scaleway; never applied from here)
 ```
 
-Verify with `make test` (vet, race tests, govulncheck, dependency licences), with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes, and with `make test-s3` (Docker) when `internal/blob` changes.
+Verify with `make test` (vet, race tests, govulncheck, dependency licences), with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes, with `make test-app RLP_APP=<rlp-app checkout> [RLP_DOCS=<rlp-docs checkout>]` when the pack format or the pack route changes, and with `make test-s3` (Docker) when `internal/blob` changes.
 
 - The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
+- The language pack format is a contract with `rlp-app`, whose parser `internal/pack` mirrors, and `rlp-docs`, which describes it. A change to it lands in all three on the same branch, app first.
 - A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.
 - Logs carry the route pattern, status and duration only: never a path, a speaker id, an IP address or a user agent. Records carry days, never clock times.
 - The dashboard shows aggregates only: no recording text, no audio, and no speaker numbers except those of withdrawals. Admins are invited from the command line only, and sign in with passkeys only.
