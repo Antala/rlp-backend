@@ -95,7 +95,8 @@ func (server *Server) relabelDevice(response http.ResponseWriter, request *http.
 		server.renderDevices(response, request, admin, http.StatusBadRequest, labelProblem)
 		return
 	}
-	err := server.rows.RelabelDevice(request.Context(), store.DeviceID(device), label)
+	relabelled := store.Audit{Admin: admin.ID, Action: "device-label", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	err := server.rows.RelabelDevice(request.Context(), store.DeviceID(device), label, relabelled)
 	if errors.Is(err, store.ErrDeviceUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
@@ -104,7 +105,7 @@ func (server *Server) relabelDevice(response http.ResponseWriter, request *http.
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "device-label", strconv.FormatInt(device, 10), "/admin/devices")
+	http.Redirect(response, request, "/admin/devices", http.StatusSeeOther)
 }
 
 func (server *Server) revokeDevice(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -113,11 +114,12 @@ func (server *Server) revokeDevice(response http.ResponseWriter, request *http.R
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
-	if err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), server.today()); err != nil {
+	revoked := store.Audit{Admin: admin.ID, Action: "device-revoke", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	if err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), revoked); err != nil {
 		server.renderFailure(response)
 		return
 	}
-	server.auditThenRedirect(response, request, admin, "device-revoke", strconv.FormatInt(device, 10), "/admin/devices")
+	http.Redirect(response, request, "/admin/devices", http.StatusSeeOther)
 }
 
 // withdrawalProgress is a withdrawal as the page words each stage.

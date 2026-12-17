@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestDevicesListsEachWithWhatItOwns(t *testing.T) {
 	second := createDevice(t, store, "Phone 2")
 	seed(t, store, first)
 	seed(t, store, first)
-	if err := store.RevokeDevice(context.Background(), second, today); err != nil {
+	if err := store.RevokeDevice(context.Background(), second, deviceRevocation(second)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,14 +99,65 @@ func TestRelabelDevice(t *testing.T) {
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
 
-	if err := store.RelabelDevice(context.Background(), device, "Phone 9"); err != nil {
+	if err := store.RelabelDevice(context.Background(), device, "Phone 9", relabelling(device)); err != nil {
 		t.Fatal(err)
 	}
 
 	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE label = 'Phone 9'"); labelled != 1 {
 		t.Error("label not changed")
 	}
-	expectError(t, store.RelabelDevice(context.Background(), 42, "Phone 9"), ErrDeviceUnknown)
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-label", Target: fmt.Sprintf("%d", device)})
+	expectError(t, store.RelabelDevice(context.Background(), 42, "Phone 9", relabelling(42)), ErrDeviceUnknown)
+	if entries := count(t, store, "SELECT count(*) FROM audit_log"); entries != 1 {
+		t.Errorf("%d audit entries, want only the relabelling", entries)
+	}
+}
+
+func relabelling(device DeviceID) Audit {
+	return Audit{Action: "device-label", Target: fmt.Sprintf("%d", device), Day: today}
+}
+
+func deviceRevocation(device DeviceID) Audit {
+	return Audit{Action: "device-revoke", Target: fmt.Sprintf("%d", device), Day: today}
+}
+
+func TestRelabelDeviceIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	failAuditEntries(t, store)
+
+	if err := store.RelabelDevice(context.Background(), device, "Phone 9", relabelling(device)); err == nil {
+		t.Fatal("relabelled with no audit entry")
+	}
+
+	if labelled := count(t, store, "SELECT count(*) FROM devices WHERE label = 'Phone 1'"); labelled != 1 {
+		t.Error("label changed")
+	}
+}
+
+func TestRevokeDeviceRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-revoke", Target: fmt.Sprintf("%d", device)})
+}
+
+func TestRevokeDeviceIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	failAuditEntries(t, store)
+
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err == nil {
+		t.Fatal("revoked with no audit entry")
+	}
+
+	if found, err := store.Authenticate(context.Background(), []byte("Phone 1"), today); err != nil || found != device {
+		t.Errorf("device %d (%v), want %d still authenticating", found, err, device)
+	}
 }
 
 // Withdrawals are newest first.

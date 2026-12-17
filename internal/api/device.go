@@ -74,7 +74,7 @@ func (server *Server) checkDevice(response http.ResponseWriter, request *http.Re
 }
 
 func (server *Server) leave(response http.ResponseWriter, request *http.Request, device store.DeviceID) {
-	if err := server.rows.RevokeDevice(request.Context(), device, server.today()); err != nil {
+	if err := server.rows.LeaveDevice(request.Context(), device, server.today()); err != nil {
 		writeFailure(response, err)
 		return
 	}

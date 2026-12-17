@@ -112,9 +112,16 @@ func (store *Store) Devices(ctx context.Context) ([]Device, error) {
 	})
 }
 
-func (store *Store) RelabelDevice(ctx context.Context, device DeviceID, label string) error {
-	result, err := store.database.ExecContext(ctx, "UPDATE devices SET label = ? WHERE id = ?", label, device)
-	return expectOneRow(result, err, ErrDeviceUnknown)
+// RelabelDevice renames a device and records the audit entry with it. It fails with ErrDeviceUnknown when there is no such device.
+func (store *Store) RelabelDevice(ctx context.Context, device DeviceID, label string, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx, "UPDATE devices SET label = ? WHERE id = ?", label, device)
+		if err := expectOneRow(result, err, ErrDeviceUnknown); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }
 
 // Withdrawal is how far a withdrawal has gone: the server's own copies, the snapshots holding the speaker, and the backups.

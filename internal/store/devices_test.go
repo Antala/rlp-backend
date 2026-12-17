@@ -111,7 +111,7 @@ func TestAuthenticateRefusesAnUnknownToken(t *testing.T) {
 func TestAuthenticateRefusesARevokedDevice(t *testing.T) {
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
-	if err := store.RevokeDevice(context.Background(), device, today); err != nil {
+	if err := store.LeaveDevice(context.Background(), device, today); err != nil {
 		t.Fatal(err)
 	}
 
@@ -124,7 +124,7 @@ func TestRedeemingAReenrolmentReplacesTheTokenAndKeepsWhatTheDeviceOwns(t *testi
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
 	speaker, _ := seed(t, store, device)
-	if err := store.RevokeDevice(context.Background(), device, today); err != nil {
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour), reenrol(device)); err != nil {
