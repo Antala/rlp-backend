@@ -31,6 +31,8 @@ Commands:
   backup                              store today's copy of the database and delete those 30 days old
   restore DAY                         replace the database with DAY's backup, then replay later withdrawals;
                                       stop serve first. Without DAY, list the backups
+  pack check PATH                     check the language pack in directory or zip PATH, printing each problem;
+                                      needs no RLP_DATA
 
 Roles: operator, data-steward, privacy-officer, guardian, comma-separated.
 
@@ -88,6 +90,8 @@ func dispatch(ctx context.Context, arguments []string, getenv func(string) strin
 		return restore(ctx, arguments[1:], getenv, output)
 	case "admin":
 		return adminCommand(ctx, arguments[1:], getenv, output)
+	case "pack":
+		return packCommand(arguments[1:], output)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, arguments[0])
 	}

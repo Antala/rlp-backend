@@ -1,0 +1,67 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Antala/rlp-backend/internal/packtest"
+)
+
+func TestPackCheckAcceptsAGoodDirectoryAndZip(t *testing.T) {
+	pack := packtest.Valid()
+	archive := filepath.Join(t.TempDir(), "made-up.zip")
+	if err := os.WriteFile(archive, pack.Zip(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"directory": pack.Directory(t), "zip": archive} {
+		t.Run(name, func(t *testing.T) {
+			status, output, errorOutput := runCommand(t, environment{}, "pack", "check", path)
+
+			if status != 0 || output != "ok made-up 2026-12-17, 4 files\n" {
+				t.Errorf("status %d, output %q, error %q", status, output, errorOutput)
+			}
+		})
+	}
+}
+
+func TestPackCheckListsEachProblemAndFails(t *testing.T) {
+	pack := packtest.Valid()
+	delete(pack.Manifest["prompts"].([]any)[0].(map[string]any)["picture"].(map[string]any), "credit")
+	pack.Files["pictures/door.jpg"] = []byte("made-up picture byteZ")
+
+	status, output, errorOutput := runCommand(t, environment{}, "pack", "check", pack.Directory(t))
+
+	if status != 1 {
+		t.Errorf("status %d, want 1", status)
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) != 2 || !strings.Contains(output, "prompts[door].picture.credit") || !strings.Contains(output, "pictures/door.jpg: does not match") {
+		t.Errorf("output %q, want one line per problem", output)
+	}
+	if !strings.Contains(errorOutput, "2 problems") {
+		t.Errorf("error %q", errorOutput)
+	}
+}
+
+func TestPackCheckRefusesAnUnsafeZip(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "unsafe.zip")
+	if err := os.WriteFile(archive, packtest.Zip(t, map[string][]byte{"../escape.txt": []byte("x")}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	status, _, errorOutput := runCommand(t, environment{}, "pack", "check", archive)
+
+	if status != 1 || !strings.Contains(errorOutput, "not plain and relative") {
+		t.Errorf("status %d, error %q", status, errorOutput)
+	}
+}
+
+func TestPackCheckNeedsOnePath(t *testing.T) {
+	for _, arguments := range [][]string{{"pack"}, {"pack", "check"}, {"pack", "check", "a", "b"}, {"pack", "publish", "a"}} {
+		if status, _, _ := runCommand(t, environment{}, arguments...); status != 2 {
+			t.Errorf("%v: status %d, want 2", arguments, status)
+		}
+	}
+}
