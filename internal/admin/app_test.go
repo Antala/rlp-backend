@@ -12,23 +12,28 @@ import (
 	"testing"
 
 	"github.com/Antala/rlp-backend/internal/api"
+	"github.com/Antala/rlp-backend/internal/enrolment"
 	"github.com/Antala/rlp-backend/internal/httplog"
 	"github.com/Antala/rlp-backend/internal/pack"
 	"github.com/Antala/rlp-backend/internal/packtest"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 // TestServesAppPack runs only from make test-app, which sets RLP_APP to an rlp-app checkout and RLP_DOCS, if given,
 // to an rlp-docs checkout. It publishes Karenni, and the starter pack, through the upload form and has the app install
-// each from the device API.
+// each from the device API, then has the app join the server that serves Karenni with a join code from it.
 func TestServesAppPack(t *testing.T) {
 	app := os.Getenv("RLP_APP")
 	if app == "" {
 		t.Skip("RLP_APP is not set; run make test-app")
 	}
-	karenni := servedPack(t, filepath.Join(app, "packs", "karenni"))
-	defines := []string{"--dart-define=RLP_PACK_URL=" + karenni + "/v1/pack/pack.json"}
+	karenni, f := servedPack(t, filepath.Join(app, "packs", "karenni"))
+	defines := []string{
+		"--dart-define=RLP_PACK_URL=" + karenni + "/v1/pack/pack.json",
+		"--dart-define=RLP_JOIN_CODE=" + joinCode(t, f, karenni),
+	}
 	if docs := os.Getenv("RLP_DOCS"); docs != "" {
-		starter := servedPack(t, filepath.Join(docs, "templates", "language-pack-starter"))
+		starter, _ := servedPack(t, filepath.Join(docs, "templates", "language-pack-starter"))
 		defines = append(defines, "--dart-define=RLP_STARTER_PACK_URL="+starter+"/v1/pack/pack.json")
 	}
 
@@ -39,12 +44,32 @@ func TestServesAppPack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("flutter test: %v", err)
 	}
+	devices, err := f.rows.Devices(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 {
+		t.Errorf("%d devices enrolled, want the app's 1", len(devices))
+	}
+}
+
+// joinCode issues an enrolment code for the server at base as the dashboard's enrol does, and returns the text its QR
+// code holds.
+func joinCode(t *testing.T, f *fixture, base string) string {
+	t.Helper()
+	operator := f.adminOf(t, f.signIn(t, RoleOperator))
+	enrolled := store.Audit{Admin: operator.ID, Action: "device-enrol", Target: "Made-up phone", Day: f.clock.Now().UTC()}
+	text, err := enrolment.New(t.Context(), f.rows, "Made-up phone", base, f.clock.Now(), enrolled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
 }
 
 // servedPack zips pack.json and the files it lists from source, checks the zip, publishes it through the dashboard's
 // upload form, and serves the device API on 127.0.0.1. It checks that the API gives back each file unchanged, with
-// no token, and returns the API's base URL.
-func servedPack(t *testing.T, source string) string {
+// no token, and returns the API's base URL and the fixture behind it.
+func servedPack(t *testing.T, source string) (string, *fixture) {
 	t.Helper()
 	entries := listedFiles(t, source)
 	archive := packtest.Zip(t, entries)
@@ -66,7 +91,7 @@ func servedPack(t *testing.T, source string) string {
 			t.Errorf("%s: status %d, %d bytes served of %d", path, response.StatusCode, len(served), len(content))
 		}
 	}
-	return server.URL
+	return server.URL, f
 }
 
 // listedFiles reads pack.json and each file it lists, by path, leaving out anything else in the directory.
