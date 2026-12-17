@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -135,7 +136,7 @@ func TestPasskeysStaleSessionIsSentToConfirmThenBackToThePage(t *testing.T) {
 	confirmed := f.confirm(t, session, passkey)
 
 	expectStatus(t, confirmed, http.StatusOK)
-	expectLocation(t, confirmed, "/admin/passkeys/new")
+	expectLocation(t, confirmed, "/admin/passkeys")
 	expectStatus(t, f.get(t, "/admin/passkeys/new", session), http.StatusOK)
 	_, finished := f.addPasskey(t, session, "work laptop")
 	expectStatus(t, finished, http.StatusOK)
@@ -267,4 +268,113 @@ func TestPasskeysSessionTheServerSawNoPasskeyUsedOnIsStale(t *testing.T) {
 
 	expectRedirect(t, f.get(t, "/admin/passkeys/new", session), "/admin/passkeys/confirm")
 	expectStatus(t, f.postJSONAs(t, "/admin/passkeys/new/begin", session, nameBody(t, "work laptop")), http.StatusForbidden)
+}
+
+func removeForm(passkey *authenticator) url.Values {
+	return url.Values{"credential": {base64.RawURLEncoding.EncodeToString(passkey.credentialID)}}
+}
+
+func TestPasskeysFreshSessionRemovesOneThatThenCannotSignIn(t *testing.T) {
+	f := newFixture(t)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	second, _ := f.addPasskey(t, session, "work laptop")
+
+	response := f.post(t, "/admin/passkeys/remove", session, removeForm(first))
+
+	expectRedirect(t, response, "/admin/passkeys")
+	body := f.get(t, "/admin/passkeys", session).Body.String()
+	expectNotContains(t, body, "first passkey")
+	expectRow(t, body, "work laptop", "2026-12-15")
+	if f.signInWith(t, first).Code == http.StatusOK {
+		t.Error("the removed passkey still signs in")
+	}
+	expectStatus(t, f.signInWith(t, second), http.StatusOK)
+}
+
+func TestPasskeysPageOffersRemovalOnlyWhenThereIsAnotherPasskey(t *testing.T) {
+	f := newFixture(t)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	button := `action="/admin/passkeys/remove"`
+
+	expectNotContains(t, f.get(t, "/admin/passkeys", session).Body.String(), button)
+
+	f.addPasskey(t, session, "work laptop")
+	body := f.get(t, "/admin/passkeys", session).Body.String()
+	if strings.Count(body, button) != 2 || !strings.Contains(body, removeForm(first).Get("credential")) {
+		t.Errorf("want a Remove button for each of the two passkeys in:\n%s", body)
+	}
+}
+
+func TestPasskeysTheLastPasskeyCannotBeRemoved(t *testing.T) {
+	f := newFixture(t)
+	only, session := f.register(t, f.invite(t, RoleGuardian))
+
+	expectStatus(t, f.post(t, "/admin/passkeys/remove", session, removeForm(only)), http.StatusConflict)
+
+	expectStatus(t, f.signInWith(t, only), http.StatusOK)
+}
+
+func TestPasskeysAnotherAdminsPasskeyCannotBeRemoved(t *testing.T) {
+	f := newFixture(t)
+	others, otherSession := f.register(t, f.invite(t, RoleOperator))
+	f.addPasskey(t, otherSession, "phone")
+	_, session := f.register(t, f.invite(t, RoleGuardian))
+	f.addPasskey(t, session, "work laptop")
+
+	for _, form := range []url.Values{removeForm(others), {"credential": {"not base64!"}}} {
+		response := f.post(t, "/admin/passkeys/remove", session, form)
+		expectStatus(t, response, http.StatusNotFound)
+		if !strings.Contains(response.Body.String(), "You have no such passkey.") {
+			t.Errorf("%v: no passkey message in:\n%s", form, response.Body.String())
+		}
+	}
+
+	expectStatus(t, f.signInWith(t, others), http.StatusOK)
+}
+
+func TestPasskeysStaleSessionMustConfirmBeforeRemoving(t *testing.T) {
+	f := newFixture(t)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	f.addPasskey(t, session, "work laptop")
+	f.clock.Advance(5 * time.Minute)
+
+	expectRedirect(t, f.post(t, "/admin/passkeys/remove", session, removeForm(first)), "/admin/passkeys/confirm")
+	expectStatus(t, f.signInWith(t, first), http.StatusOK)
+
+	expectLocation(t, f.confirm(t, session, first), "/admin/passkeys")
+	expectRedirect(t, f.post(t, "/admin/passkeys/remove", session, removeForm(first)), "/admin/passkeys")
+}
+
+func TestPasskeysRemoveIsAudited(t *testing.T) {
+	f := newFixture(t)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	admin := f.adminOf(t, session)
+	f.addPasskey(t, session, "work laptop")
+
+	f.post(t, "/admin/passkeys/remove", session, removeForm(first))
+
+	expectAudit(t, f, "passkey-remove", adminTarget(admin.ID))
+}
+
+func TestPasskeysRemovedAdminCannotRemoveAPasskey(t *testing.T) {
+	f := newFixture(t)
+	f.signIn(t, RoleGuardian)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	if err := Remove(t.Context(), f.rows, f.adminOf(t, session).ID, false, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	expectRedirect(t, f.post(t, "/admin/passkeys/remove", session, removeForm(first)), "/admin/sign-in")
+}
+
+func TestCsrfCrossOriginPasskeyRemovalIsRefused(t *testing.T) {
+	f := newFixture(t)
+	first, session := f.register(t, f.invite(t, RoleGuardian))
+	f.addPasskey(t, session, "work laptop")
+	crossSite := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://attacker.example"}
+
+	response := f.do(t, request{method: http.MethodPost, path: "/admin/passkeys/remove", session: session, form: removeForm(first), headers: crossSite})
+
+	expectStatus(t, response, http.StatusForbidden)
+	expectStatus(t, f.signInWith(t, first), http.StatusOK)
 }

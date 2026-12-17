@@ -120,6 +120,7 @@ func (server *Server) routes() *http.ServeMux {
 	routes.HandleFunc("GET /admin/passkeys/new", server.sessionPage(server.newPasskeyPage))
 	routes.HandleFunc("POST /admin/passkeys/new/begin", server.sessionCeremony(server.beginAddPasskey))
 	routes.HandleFunc("POST /admin/passkeys/new/finish", server.sessionCeremony(server.finishAddPasskey))
+	routes.HandleFunc("POST /admin/passkeys/remove", server.sessionPage(server.removePasskey))
 	routes.HandleFunc("GET /admin/passkeys/confirm", server.sessionPage(server.confirmPage))
 	routes.HandleFunc("POST /admin/passkeys/confirm/begin", server.sessionCeremony(server.beginConfirm))
 	routes.HandleFunc("POST /admin/passkeys/confirm/finish", server.sessionCeremony(server.finishConfirm))

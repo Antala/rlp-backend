@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -380,7 +381,7 @@ func TestPasskeysAddedBeforeTheyHadNamesAreCalledFirstPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(passkeys, []Passkey{{Name: "first passkey", AddedOn: "2026-12-01"}}) {
+	if !reflect.DeepEqual(passkeys, []Passkey{{CredentialID: []byte{0x02}, Name: "first passkey", AddedOn: "2026-12-01"}}) {
 		t.Errorf("passkeys = %+v", passkeys)
 	}
 }
@@ -404,8 +405,8 @@ func TestAddPasskeyGivesTheAdminAnotherNamedPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Passkey{{Name: "first passkey", AddedOn: "2026-12-15"}, {Name: "work laptop", AddedOn: "2026-12-17"}}
-	if !slices.Equal(passkeys, want) {
+	want := []Passkey{{CredentialID: []byte("credential id"), Name: "first passkey", AddedOn: "2026-12-15"}, {CredentialID: []byte("second id"), Name: "work laptop", AddedOn: "2026-12-17"}}
+	if !reflect.DeepEqual(passkeys, want) {
 		t.Errorf("passkeys = %+v, want %+v", passkeys, want)
 	}
 }
@@ -850,4 +851,86 @@ func TestInviteDayIsTheUTCDayWhateverTheAuditDaysZone(t *testing.T) {
 	_, err := store.Invite(context.Background(), []byte("invite"), time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC))
 
 	expectError(t, err, ErrUnauthorised)
+}
+
+func passkeyRemoval(admin AdminID) Audit {
+	return Audit{Admin: admin, Action: "passkey-remove", Target: fmt.Sprintf("admin %d", admin), Day: now}
+}
+
+func passkeyNames(t *testing.T, store *Store, admin AdminID) []string {
+	t.Helper()
+	passkeys, err := store.Passkeys(context.Background(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, passkey := range passkeys {
+		names = append(names, passkey.Name)
+	}
+	return names
+}
+
+func TestRemovePasskeyForgetsOneOfTheAdminsPasskeys(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	if err := store.AddPasskey(context.Background(), admin, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(admin, now)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RemovePasskey(context.Background(), admin, []byte("passkey admin"), passkeyRemoval(admin)); err != nil {
+		t.Fatal(err)
+	}
+
+	if names := passkeyNames(t, store, admin); !slices.Equal(names, []string{"work laptop"}) {
+		t.Errorf("passkeys = %q, want only work laptop", names)
+	}
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Made-up admin", Action: "passkey-remove", Target: fmt.Sprintf("admin %d", admin)})
+}
+
+func TestRemovePasskeyRefusesTheAdminsLastPasskey(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+
+	expectError(t, store.RemovePasskey(context.Background(), admin, []byte("passkey admin"), passkeyRemoval(admin)), ErrLastPasskey)
+
+	if names := passkeyNames(t, store, admin); len(names) != 1 {
+		t.Errorf("passkeys = %q, want the one kept", names)
+	}
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Made-up admin", Action: "passkey-registered", Target: fmt.Sprintf("admin %d", admin)})
+}
+
+func TestRemovePasskeyRefusesAnotherAdminsPasskey(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	if err := store.AddPasskey(context.Background(), admin, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(admin, now)); err != nil {
+		t.Fatal(err)
+	}
+	other := givenSignedInAdmin(t, store, "other", "operator")
+	if err := store.AddPasskey(context.Background(), other, []byte("other second id"), []byte(`{}`), "phone", passkeyAddition(other, now)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectError(t, store.RemovePasskey(context.Background(), admin, []byte("passkey other"), passkeyRemoval(admin)), ErrPasskeyUnknown)
+	expectError(t, store.RemovePasskey(context.Background(), admin, []byte("no such id"), passkeyRemoval(admin)), ErrPasskeyUnknown)
+
+	if names := passkeyNames(t, store, other); len(names) != 2 {
+		t.Errorf("the other admin's passkeys = %q, want both", names)
+	}
+}
+
+func TestRemovePasskeyIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	if err := store.AddPasskey(context.Background(), admin, []byte("second id"), []byte(`{}`), "work laptop", passkeyAddition(admin, now)); err != nil {
+		t.Fatal(err)
+	}
+	failAuditEntries(t, store)
+
+	if err := store.RemovePasskey(context.Background(), admin, []byte("second id"), passkeyRemoval(admin)); err == nil {
+		t.Fatal("passkey removed with no audit entry")
+	}
+
+	if names := passkeyNames(t, store, admin); len(names) != 2 {
+		t.Errorf("passkeys = %q, want both", names)
+	}
 }
