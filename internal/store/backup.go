@@ -22,7 +22,7 @@ func (store *Store) CopyTo(ctx context.Context, path string) error {
 
 // deleteEnrolments deletes the join codes from the database at path, then vacuums it so that no free page still holds them.
 func deleteEnrolments(ctx context.Context, path string) error {
-	database, err := sql.Open("sqlite", "file:"+path)
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=temp_store(2)")
 	if err != nil {
 		return err
 	}

@@ -132,6 +132,8 @@ To go back, put the previous digest back in `.env` and run step 3 again.
 
 The server copies its database once when it starts and then every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old. So 30 days after a speaker withdraws, no backup holds them. The Withdrawals page shows that date.
 
+Copying the database, and the rewrite that clears deleted rows from it each time the server starts, need temporary space, which SQLite keeps in memory because the container's filesystem is read-only. Memory use therefore peaks at start-up with the database's size: a database of 21 MB of made-up rows peaked at about 75 MB. Keep the memory limit (512Mi in `deploy/kubernetes`) well above that as the database grows.
+
 Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session, and those made before migration 013 hold `admin_sessions.expires_at` and `admin_invites.expires_at`, when each session and invitation would expire, to the second. Those made before join codes were left out of backups hold `enrolments.expires_at`, when each join code not yet used would expire, to the second. They age out with the rest, 30 days after they were made. To be rid of them sooner, delete them from the blob store, and any copy taken off the server; the database can then no longer be restored to those days.
 
 - **With a bucket** (`RLP_BLOB=s3`), the backups are in the bucket, away from the server.
