@@ -242,6 +242,7 @@ func TestAuthRevokedInviteIsRefusedAtEveryStep(t *testing.T) {
 	f := newFixture(t)
 	invite := f.invite(t, RoleOperator)
 	options := f.postJSON(t, "/admin/invite/"+invite+"/begin", nil)
+	expectStatus(t, options, http.StatusOK)
 	invites, err := f.rows.OpenInvites(context.Background(), f.clock.Now())
 	if err != nil || len(invites) != 1 {
 		t.Fatalf("invites = %+v (%v), want one", invites, err)
