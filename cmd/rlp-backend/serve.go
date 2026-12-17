@@ -42,20 +42,14 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err != nil {
 		return err
 	}
-	held, err := lockDataDirectory(directory)
+	rows, blobs, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer held.Close()
-
+	defer release()
 	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
 		return err
 	}
-	rows, blobs, err := openData(ctx, getenv)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
 
 	logger := httplog.New(logOutput)
 	// Replay before serving, so that a database restored from backup never serves a speaker who has since withdrawn.

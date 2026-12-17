@@ -143,7 +143,7 @@ A backup holds the transcripts and consent records, not the audio. The audio sta
 
 Restore when the database is lost or damaged.
 
-1. Stop the backend: `sudo docker compose stop backend`. While it runs, a restore refuses to start, saying `RLP_DATA is in use by another serve or restore`, and so does the backend while a restore runs.
+1. Stop the backend: `sudo docker compose stop backend`. While it or any other command runs, such as `backup` or `admin`, a restore refuses to start, saying `RLP_DATA is in use, and a restore needs it to itself`. While a restore runs, the backend and every other command refuse in the same way; listing the backups is the one exception.
 2. List the backups: `sudo docker compose run --rm backend restore`.
 3. Restore a day: `sudo docker compose run --rm backend restore 2026-12-14`. If it fails while re-applying withdrawals or recording the restore, the database is left as it was; if it fails after that, while deleting audio, the restore is in place and the server finishes the deletion when it starts again. A restore that was killed part-way leaves a copy of the database beside it, which the next restore or server start deletes.
 4. Start the backend: `sudo docker compose start backend`.
@@ -191,7 +191,7 @@ The manifests in `deploy/kubernetes` run one backend (SQLite allows only one wri
 5. Check what will be applied, then apply it: `kubectl kustomize deploy/kubernetes`, then `kubectl apply -k deploy/kubernetes`.
 6. Reach the dashboard with `kubectl -n rlp port-forward statefulset/rlp-backend 8081` and open `http://localhost:8081/admin/`. To serve it on its own host name instead, add a second Service and an Ingress limited to your addresses, and set `RLP_ADMIN_URL` to match.
 7. Run commands with `kubectl -n rlp exec statefulset/rlp-backend -- /rlp-backend admin invite --name "Operator" --role operator`, and so on.
-8. To restore: `kubectl -n rlp scale statefulset/rlp-backend --replicas=0`, then run a one-off pod with the same volume, Secret and ConfigMap and the arguments `restore DAY`, wait for that pod to finish, then scale back to 1. A server started while the restore runs exits saying `RLP_DATA is in use by another serve or restore`, and Kubernetes restarts it until the restore has finished.
+8. To restore: `kubectl -n rlp scale statefulset/rlp-backend --replicas=0`, then run a one-off pod with the same volume, Secret and ConfigMap and the arguments `restore DAY`, wait for that pod to finish, then scale back to 1. The volume is ReadWriteOnce, so a server pod scheduled on another node waits for the volume until the restore pod has finished; one on the same node exits saying `RLP_DATA is in use, and a restore needs it to itself`, and Kubernetes restarts it until the restore has finished.
 
 ## Path 3: OpenTofu on Scaleway
 

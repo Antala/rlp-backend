@@ -20,11 +20,11 @@ func takeSnapshot(ctx context.Context, arguments []string, getenv func(string) s
 	if *out == "" {
 		return fmt.Errorf("%w: --out is required", errUsage)
 	}
-	rows, blobs, err := openData(ctx, getenv)
+	rows, blobs, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	file, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

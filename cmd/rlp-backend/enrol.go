@@ -31,11 +31,11 @@ func enrol(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err != nil {
 		return err
 	}
-	rows, _, err := openData(ctx, getenv)
+	rows, _, release, err := openData(ctx, getenv)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer release()
 
 	text, err := issueJoinText(ctx, rows, *label, store.DeviceID(*device), publicURL)
 	if err != nil {

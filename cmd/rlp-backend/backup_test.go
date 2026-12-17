@@ -497,3 +497,54 @@ func TestServeStartsOnceARestoreHasFinished(t *testing.T) {
 
 	startServe(t, env)
 }
+
+func TestDatabaseCommandsRefuseToStartWhileARestoreRuns(t *testing.T) {
+	commands := [][]string{
+		{"enrol", "--label", "Phone 2"},
+		{"withdraw", "spk-000000"},
+		{"admin", "list"},
+		{"backup"},
+		{"snapshot", "--out", "snapshot.zip"},
+	}
+	for _, command := range commands {
+		t.Run(command[0], func(t *testing.T) {
+			env := newEnvironment(t)
+			if command[0] == "snapshot" {
+				command[2] = filepath.Join(t.TempDir(), command[2])
+			}
+			finish := givenRestoreUnderway(t, env)
+
+			status, _, errorOutput := runCommand(t, env, command...)
+
+			if restored := finish(); restored != 0 {
+				t.Errorf("restore: status %d", restored)
+			}
+			expectInUse(t, status, errorOutput)
+		})
+	}
+}
+
+func TestRestoreRefusesToStartWhileAnotherCommandRuns(t *testing.T) {
+	env := newEnvironment(t)
+	if status, _, errorOutput := runCommand(t, env, "backup"); status != 0 {
+		t.Fatalf("backup: status %d: %s", status, errorOutput)
+	}
+	held, err := shareDataDirectory(env["RLP_DATA"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	status, _, errorOutput := runCommand(t, env, "restore", today())
+
+	expectInUse(t, status, errorOutput)
+}
+
+func TestDatabaseCommandsRunAlongsideServe(t *testing.T) {
+	env := newEnvironment(t)
+	startServe(t, env)
+
+	if status, _, errorOutput := runCommand(t, env, "admin", "list"); status != 0 {
+		t.Errorf("admin list: status %d: %s", status, errorOutput)
+	}
+}
