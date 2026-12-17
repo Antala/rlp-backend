@@ -47,6 +47,7 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 		return err
 	}
 	defer release()
+
 	if err := backup.RemoveInterrupted(databasePath(directory)); err != nil {
 		return err
 	}
