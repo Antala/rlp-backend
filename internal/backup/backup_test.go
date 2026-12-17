@@ -330,3 +330,60 @@ func TestRestoreRefusesACopyItsPreparationLeftOpen(t *testing.T) {
 		t.Error("the database was replaced")
 	}
 }
+
+func TestRestoreRefusesACopyReplacedWhileItWasPrepared(t *testing.T) {
+	f := newFixture(t)
+	f.givenSpeaker(t)
+	if err := Take(context.Background(), f.rows, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "rlp.sqlite")
+	if err := os.WriteFile(path, []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replace := func(ctx context.Context, restored string) error {
+		if err := os.Remove(restored); err != nil {
+			return err
+		}
+		rows, err := store.Open(ctx, restored)
+		if err != nil {
+			return err
+		}
+		return rows.Close()
+	}
+
+	err := Restore(context.Background(), f.blobs, "2026-12-15", path, replace)
+
+	if !errors.Is(err, ErrCopyReplaced) {
+		t.Errorf("error = %v, want ErrCopyReplaced", err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "current" {
+		t.Error("the database was replaced")
+	}
+}
+
+func TestRemoveInterruptedDeletesOnlyARestoresCopy(t *testing.T) {
+	directory := t.TempDir()
+	kept := []string{"rlp.sqlite", "rlp.sqlite-wal", "rlp.sqlite-shm", ".other", "restore-1.sqlite"}
+	removed := []string{".restore-1.sqlite", ".restore-1.sqlite-wal", ".restore-1.sqlite-shm"}
+	for _, name := range append(slices.Clone(kept), removed...) {
+		if err := os.WriteFile(filepath.Join(directory, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := RemoveInterrupted(filepath.Join(directory, "rlp.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range kept {
+		if _, err := os.Stat(filepath.Join(directory, name)); err != nil {
+			t.Errorf("%s deleted: %v", name, err)
+		}
+	}
+	for _, name := range removed {
+		if _, err := os.Stat(filepath.Join(directory, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s kept: %v", name, err)
+		}
+	}
+}

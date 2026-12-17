@@ -20,6 +20,9 @@ var ErrNoBackup = errors.New("backup: no backup for that day")
 // ErrCopyLeftOpen is a restore whose preparation left the restored copy open.
 var ErrCopyLeftOpen = errors.New("backup: the restored copy was left open")
 
+// ErrCopyReplaced is a restore whose copy was deleted or replaced while it was prepared.
+var ErrCopyReplaced = errors.New("backup: the restored copy was replaced while it was prepared")
+
 const prefix = "backups/"
 
 // copyPattern names the restored copy, beside the database, until it replaces the database.
@@ -129,7 +132,19 @@ func Restore(ctx context.Context, blobs blob.Store, day string, path string, pre
 	if err := write(temporary, backup); err != nil {
 		return err
 	}
+	written, err := os.Stat(temporary.Name())
+	if err != nil {
+		return err
+	}
 	if err := prepare(ctx, temporary.Name()); err != nil {
+		return err
+	}
+	// Opening a copy that something else deleted creates an empty database in its place.
+	prepared, err := os.Stat(temporary.Name())
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(written, prepared) {
+		return ErrCopyReplaced
+	}
+	if err != nil {
 		return err
 	}
 	// A copy still holding a write-ahead log would lose what prepare wrote to it when renamed.
