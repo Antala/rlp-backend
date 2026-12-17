@@ -1,11 +1,13 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/packtest"
 )
 
@@ -63,5 +65,24 @@ func TestPackCheckNeedsOnePath(t *testing.T) {
 		if status, _, _ := runCommand(t, environment{}, arguments...); status != 2 {
 			t.Errorf("%v: status %d, want 2", arguments, status)
 		}
+	}
+}
+
+func TestServeServesThePackPublishedInTheDataDirectory(t *testing.T) {
+	empty := newEnvironment(t)
+	published := newEnvironment(t)
+	packs, err := packstore.Open(filepath.Join(published["RLP_DATA"], "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := packs.Publish(packtest.Valid().Directory(t)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := status(t, startServe(t, empty)+"/v1/pack/pack.json"); got != http.StatusNotFound {
+		t.Errorf("with no pack: status %d, want 404", got)
+	}
+	if got := status(t, startServe(t, published)+"/v1/pack/pack.json"); got != http.StatusOK {
+		t.Errorf("with a pack: status %d, want 200", got)
 	}
 }

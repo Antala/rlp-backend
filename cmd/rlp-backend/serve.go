@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Antala/rlp-backend/internal/api"
 	"github.com/Antala/rlp-backend/internal/backup"
 	"github.com/Antala/rlp-backend/internal/httplog"
+	"github.com/Antala/rlp-backend/internal/packstore"
 	"github.com/Antala/rlp-backend/internal/reconcile"
 	"github.com/Antala/rlp-backend/internal/store"
 )
@@ -68,7 +70,11 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err := rows.ClearFreeSpace(ctx); err != nil {
 		return err
 	}
-	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Logger: logger, Now: time.Now})
+	packs, err := packstore.Open(filepath.Join(directory, "pack"))
+	if err != nil {
+		return err
+	}
+	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Packs: packs, Logger: logger, Now: time.Now})
 	dashboardHandler, err := admin.New(admin.Config{
 		Rows:              rows,
 		Logger:            logger,
@@ -76,6 +82,7 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 		URL:               dashboard,
 		PublicURL:         publicURL,
 		FinishWithdrawals: deviceAPI.FinishWithdrawals,
+		Packs:             packs,
 	})
 	if err != nil {
 		return err
