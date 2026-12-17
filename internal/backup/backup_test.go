@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Antala/rlp-backend/internal/blob"
+	"github.com/Antala/rlp-backend/internal/lock"
 	"github.com/Antala/rlp-backend/internal/recordtest"
 	"github.com/Antala/rlp-backend/internal/store"
 )
@@ -386,6 +387,76 @@ func TestRemoveInterruptedDeletesOnlyARestoresCopy(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(directory, name)); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s kept: %v", name, err)
 		}
+	}
+}
+
+// givenInterruptedBackup leaves in directory the copy a backup killed part-way would, and returns its path.
+func givenInterruptedBackup(t *testing.T, directory string) string {
+	t.Helper()
+	copied, err := os.MkdirTemp(directory, ".backup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(copied, "rlp.sqlite"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return copied
+}
+
+func TestRemoveInterruptedDeletesABackupsCopy(t *testing.T) {
+	directory := t.TempDir()
+	copied := givenInterruptedBackup(t, directory)
+
+	if err := RemoveInterrupted(filepath.Join(directory, "rlp.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(copied); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the backup's copy was kept: %v", err)
+	}
+}
+
+func TestRemoveInterruptedLeavesABackupsCopyStillBeingWritten(t *testing.T) {
+	directory := t.TempDir()
+	copied := givenInterruptedBackup(t, directory)
+	held, err := lock.Take(filepath.Join(copied, lockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	if err := RemoveInterrupted(filepath.Join(directory, "rlp.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(copied, "rlp.sqlite")); err != nil {
+		t.Errorf("the copy being written was deleted: %v", err)
+	}
+}
+
+// removingCopier removes interrupted copies while it writes its own, as a server starting during a backup would.
+type removingCopier struct {
+	rows     Copier
+	database string
+}
+
+func (c removingCopier) CopyTo(ctx context.Context, path string) error {
+	if err := c.rows.CopyTo(ctx, path); err != nil {
+		return err
+	}
+	return RemoveInterrupted(c.database)
+}
+
+func TestTakeKeepsItsCopyFromRemoveInterrupted(t *testing.T) {
+	f := newFixture(t)
+	copier := removingCopier{rows: f.rows, database: filepath.Join(f.directory, "rlp.sqlite")}
+
+	if err := Take(context.Background(), copier, f.blobs, f.directory, today); err != nil {
+		t.Fatal(err)
+	}
+
+	if keys := f.keys(t); !slices.Equal(keys, []string{"backups/2026-12-15.sqlite"}) {
+		t.Fatalf("backups = %v, want today's", keys)
 	}
 }
 
