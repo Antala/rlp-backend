@@ -12,7 +12,7 @@ import (
 
 func (f *fixture) adminOf(t *testing.T, session string) store.Admin {
 	t.Helper()
-	signedIn, err := f.rows.Session(t.Context(), credential.Hash(session), f.clock.Now(), sessionIdleLimit)
+	signedIn, err := f.rows.Session(t.Context(), credential.Hash(session))
 	if err != nil {
 		t.Fatal(err)
 	}

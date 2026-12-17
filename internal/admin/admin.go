@@ -43,13 +43,18 @@ type Server struct {
 	finishWithdrawals func(context.Context)
 	webAuthn          *webauthn.WebAuthn
 	ceremonies        *ceremonies
+	activity          *activity
 	proofs            *proofs
 	templates         map[string]*template.Template
 	handler           http.Handler
 }
 
-// New fails when the dashboard URL cannot carry passkeys, such as an IP address.
+// New ends every session, as only a running server knows when each was last used.
+// It fails when the dashboard URL cannot carry passkeys, such as an IP address.
 func New(config Config) (*Server, error) {
+	if err := config.Rows.DeleteSessions(context.Background()); err != nil {
+		return nil, err
+	}
 	webAuthn, err := webauthn.New(&webauthn.Config{
 		RPID:          config.URL.Hostname(),
 		RPDisplayName: "Refugee Language Project",
@@ -69,6 +74,7 @@ func New(config Config) (*Server, error) {
 		finishWithdrawals: config.FinishWithdrawals,
 		webAuthn:          webAuthn,
 		ceremonies:        newCeremonies(),
+		activity:          newActivity(),
 		proofs:            newProofs(),
 		templates:         templates,
 	}

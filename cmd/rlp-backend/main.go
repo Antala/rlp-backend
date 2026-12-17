@@ -19,7 +19,8 @@ Commands:
   enrol --device ID                   print a single-use join text that rejoins a device, keeping its uploads
   withdraw SPEAKER                    delete everything held from a speaker, as the privacy officer asks
   snapshot --out FILE                 write everything held as an export zip for rlp-asr
-  admin invite --name NAME --role R   print a one-time URL, valid 24 hours, to become an admin with roles R
+  admin invite --name NAME --role R   print a one-time URL to become an admin with roles R, open until the end
+                                      of the next day (UTC)
   admin invites                       list each open invitation's number, name, roles and the day it was made
   admin revoke-invite --id N          delete open invitation N, so its URL no longer works
   admin list                          list each admin's number, name, roles and the day they were invited

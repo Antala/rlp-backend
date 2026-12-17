@@ -68,7 +68,7 @@ func (server *Server) invite(request *http.Request) ([]byte, store.Invite, error
 func (server *Server) invitePage(response http.ResponseWriter, request *http.Request) {
 	_, invite, err := server.invite(request)
 	if errors.Is(err, store.ErrUnauthorised) {
-		server.renderMessage(response, http.StatusNotFound, "Invitation not found", "This invitation is unknown, used, revoked or more than 24 hours old. Ask the operator for a new one.")
+		server.renderMessage(response, http.StatusNotFound, "Invitation not found", "This invitation is unknown, used, revoked or past the end of the day after it was made. Ask the operator for a new one.")
 		return
 	}
 	if err != nil {
@@ -216,7 +216,7 @@ var errCeremonyRefused = errors.New("admin: passkey refused")
 func writeCeremonyFailure(response http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrUnauthorised):
-		writeJSONError(response, http.StatusNotFound, "invite_not_found", "This invitation is unknown, used, revoked or more than 24 hours old.")
+		writeJSONError(response, http.StatusNotFound, "invite_not_found", "This invitation is unknown, used, revoked or past the end of the day after it was made.")
 	case errors.Is(err, errCeremonyRefused):
 		writeJSONError(response, http.StatusUnauthorized, "passkey_refused", "The passkey was not accepted. Try again.")
 	case errors.Is(err, errBusy):

@@ -27,7 +27,7 @@ Nobody can give themselves or anyone else a role on the dashboard. Admins are in
 
 You sign in with a **passkey**, not a password. A passkey lives on your phone or laptop, and is unlocked with your screen lock, fingerprint or face.
 
-1. Ask whoever runs the server for an invitation. They send you a link that works once, within 24 hours, and tell you how to reach the dashboard: through an SSH tunnel at `http://localhost:8081/admin/`, or at its own address, such as `https://admin.rlp.example.org/admin/`.
+1. Ask whoever runs the server for an invitation. They send you a link that works once, until the end of the day after it was made (UTC), and tell you how to reach the dashboard: through an SSH tunnel at `http://localhost:8081/admin/`, or at its own address, such as `https://admin.rlp.example.org/admin/`.
 2. Open the link on the phone or laptop that will hold your passkey. The page names you and your roles.
 3. Choose **Create a passkey**, and follow what your device asks.
 
@@ -37,7 +37,7 @@ You are now signed in. A passkey works only at the address it was made for, so a
 
 **Keep a second passkey.** If your only passkey is lost, you cannot sign in. Add a second one on another device straight away, as [Add a second passkey](#add-a-second-passkey) describes.
 
-If the page says "Invitation not found", the link has been used, was revoked or is more than 24 hours old: ask whoever runs the server for a new one.
+If the page says "Invitation not found", the link has been used, was revoked or is older than the end of the day after it was made: ask whoever runs the server for a new one.
 
 ### Sign in and out
 
@@ -45,14 +45,14 @@ To sign in, open the dashboard and choose **Sign in with a passkey**.
 
 ![The sign-in page, with a Sign in with a passkey button](images/dashboard-sign-in.png)
 
-Your name and roles are at the top right of every page, with **Sign out** next to them. Sign out when you finish, above all on a shared computer. You are also signed out after 8 hours without using the dashboard.
+Your name and roles are at the top right of every page, with **Sign out** next to them. Sign out when you finish, above all on a shared computer. You are also signed out after 8 hours without using the dashboard, and whenever the server restarts.
 
 Chrome and Firefox keep you signed in at `http://localhost`. Whether Safari does has not been tested; if signing in does not stick, use Chrome or Firefox.
 
 ### Add a second passkey
 
 1. Choose **Passkeys** at the top of any page. It lists your passkeys, each with its name and the day it was added; the one you made when you accepted your invitation is called "first passkey".
-2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, or the server has restarted since, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
+2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
 3. Name the new passkey after the device that will hold it, such as "work laptop", in 1 to 40 characters.
 4. Choose **Create a passkey**, and follow what your browser asks.
 

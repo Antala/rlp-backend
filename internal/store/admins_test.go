@@ -11,16 +11,17 @@ import (
 	"time"
 )
 
-func givenInvite(t *testing.T, store *Store, tokenHash []byte, expiresAt time.Time) {
+// givenInvite records an invitation made on invitedOn's day.
+func givenInvite(t *testing.T, store *Store, tokenHash []byte, invitedOn time.Time) {
 	t.Helper()
-	if err := store.CreateInvite(context.Background(), "Operator", []string{"operator", "guardian"}, tokenHash, expiresAt, invitation("Operator", now)); err != nil {
+	if err := store.CreateInvite(context.Background(), "Operator", []string{"operator", "guardian"}, tokenHash, invitation("Operator", invitedOn)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func givenAdmin(t *testing.T, store *Store) Admin {
 	t.Helper()
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("invite"), now)
 	id, err := store.AcceptInvite(context.Background(), []byte("invite"), []byte("handle"), []byte("credential id"), []byte(`{"id":"x"}`), now, registration)
 	if err != nil {
 		t.Fatal(err)
@@ -35,11 +36,15 @@ func givenAdmin(t *testing.T, store *Store) Admin {
 	return admin
 }
 
-func TestInviteIsReadableUntilItExpires(t *testing.T) {
-	store := openStore(t)
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+// twoDaysBefore is a time on the day before yesterday, so an invitation made then has expired.
+var twoDaysBefore = now.AddDate(0, 0, -2)
 
-	invite, err := store.Invite(context.Background(), []byte("invite"), now)
+func TestInviteIsOpenUntilTheEndOfTheNextDay(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("invite"), now)
+	endOfNextDay := time.Date(2026, 12, 16, 23, 59, 59, 0, time.UTC)
+
+	invite, err := store.Invite(context.Background(), []byte("invite"), endOfNextDay)
 
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +52,7 @@ func TestInviteIsReadableUntilItExpires(t *testing.T) {
 	if invite.Name != "Operator" || !slices.Equal(invite.Roles, []string{"operator", "guardian"}) {
 		t.Errorf("invite = %+v", invite)
 	}
-	_, err = store.Invite(context.Background(), []byte("invite"), now.Add(time.Hour))
+	_, err = store.Invite(context.Background(), []byte("invite"), endOfNextDay.Add(time.Second))
 	expectError(t, err, ErrUnauthorised)
 }
 
@@ -67,7 +72,7 @@ func TestAcceptingAnInviteCreatesTheAdminWithTheirPasskeyOnce(t *testing.T) {
 
 func TestAcceptingAnExpiredInviteIsRefused(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("invite"), now)
+	givenInvite(t, store, []byte("invite"), twoDaysBefore)
 
 	_, err := store.AcceptInvite(context.Background(), []byte("invite"), []byte("handle"), []byte("id"), []byte(`{}`), now, registration)
 
@@ -99,31 +104,10 @@ func TestAnUnknownUserHandleIsUnauthorised(t *testing.T) {
 	expectError(t, err, ErrUnauthorised)
 }
 
-func TestSessionIsExtendedByUseAndEndsAfterTheIdleLimit(t *testing.T) {
-	store := openStore(t)
-	admin := givenAdmin(t, store)
-	idle := 8 * time.Hour
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(idle)); err != nil {
-		t.Fatal(err)
-	}
-
-	later := now.Add(7 * time.Hour)
-	found, err := store.Session(context.Background(), []byte("session"), later, idle)
-	if err != nil || found.ID != admin.ID {
-		t.Fatalf("session after 7 hours: admin %d, error %v", found.ID, err)
-	}
-	if _, err := store.Session(context.Background(), []byte("session"), later.Add(idle-time.Second), idle); err != nil {
-		t.Fatalf("session within 8 hours of its last use: %v", err)
-	}
-
-	_, err = store.Session(context.Background(), []byte("session"), later.Add(2*idle), idle)
-	expectError(t, err, ErrUnauthorised)
-}
-
 func TestDeletedSessionIsUnauthorised(t *testing.T) {
 	store := openStore(t)
 	admin := givenAdmin(t, store)
-	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session"), admin.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -131,7 +115,7 @@ func TestDeletedSessionIsUnauthorised(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := store.Session(context.Background(), []byte("session"), now, time.Hour)
+	_, err := store.Session(context.Background(), []byte("session"))
 	expectError(t, err, ErrUnauthorised)
 }
 
@@ -139,14 +123,14 @@ func TestDeletedSessionIsUnauthorised(t *testing.T) {
 func givenSignedInAdmin(t *testing.T, store *Store, handle string, roles ...string) AdminID {
 	t.Helper()
 	invite := []byte("invite " + handle)
-	if err := store.CreateInvite(context.Background(), "Made-up "+handle, roles, invite, now.Add(time.Hour), invitation("Made-up "+handle, now.Add(-24*time.Hour))); err != nil {
+	if err := store.CreateInvite(context.Background(), "Made-up "+handle, roles, invite, invitation("Made-up "+handle, now.Add(-24*time.Hour))); err != nil {
 		t.Fatal(err)
 	}
 	admin, err := store.AcceptInvite(context.Background(), invite, []byte(handle), []byte("passkey "+handle), []byte(`{}`), now, registration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("session "+handle), admin); err != nil {
 		t.Fatal(err)
 	}
 	return admin
@@ -154,13 +138,13 @@ func givenSignedInAdmin(t *testing.T, store *Store, handle string, roles ...stri
 
 func expectSignedOut(t *testing.T, store *Store, handle string) {
 	t.Helper()
-	_, err := store.Session(context.Background(), []byte("session "+handle), now, time.Hour)
+	_, err := store.Session(context.Background(), []byte("session "+handle))
 	expectError(t, err, ErrUnauthorised)
 }
 
 func expectSignedIn(t *testing.T, store *Store, handle string) {
 	t.Helper()
-	if _, err := store.Session(context.Background(), []byte("session "+handle), now, time.Hour); err != nil {
+	if _, err := store.Session(context.Background(), []byte("session "+handle)); err != nil {
 		t.Fatalf("session of %s: %v", handle, err)
 	}
 }
@@ -190,7 +174,7 @@ func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList
 	store := openStore(t)
 	leaving := givenSignedInAdmin(t, store, "leaving", "operator")
 	staying := givenSignedInAdmin(t, store, "staying", "operator")
-	if err := store.CreateSession(context.Background(), []byte("second session"), leaving, now.Add(time.Hour)); err != nil {
+	if err := store.CreateSession(context.Background(), []byte("second session"), leaving); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,7 +183,7 @@ func TestRemoveAdminEndsTheirSessionsForgetsTheirPasskeysAndDropsThemFromTheList
 	}
 
 	expectSignedOut(t, store, "leaving")
-	_, err := store.Session(context.Background(), []byte("second session"), now, time.Hour)
+	_, err := store.Session(context.Background(), []byte("second session"))
 	expectError(t, err, ErrUnauthorised)
 	_, err = store.AdminByUserHandle(context.Background(), []byte("leaving"))
 	expectError(t, err, ErrUnauthorised)
@@ -408,7 +392,7 @@ func TestSessionsKeepNoClockTimeOnceMigrated(t *testing.T) {
 	if columns := count(t, store, "SELECT count(*) FROM pragma_table_info('admin_sessions') WHERE name = 'proved_at'"); columns != 0 {
 		t.Error("admin_sessions still has proved_at")
 	}
-	found, err := store.Session(context.Background(), []byte{0x02}, now, time.Hour)
+	found, err := store.Session(context.Background(), []byte{0x02})
 	if err != nil || found.ID != 1 {
 		t.Errorf("session: admin %d (%v), want the admin still signed in", found.ID, err)
 	}
@@ -549,7 +533,7 @@ func registration(admin AdminID) Audit {
 func TestCreateInviteRecordsItsAuditEntry(t *testing.T) {
 	store := openStore(t)
 
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("invite"), now)
 
 	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "admin-invite", Target: "Operator"})
 }
@@ -558,7 +542,7 @@ func TestCreateInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 	store := openStore(t)
 	failAuditEntries(t, store)
 
-	err := store.CreateInvite(context.Background(), "Operator", []string{"operator"}, []byte("invite"), now.Add(time.Hour), invitation("Operator", now))
+	err := store.CreateInvite(context.Background(), "Operator", []string{"operator"}, []byte("invite"), invitation("Operator", now))
 
 	if err == nil {
 		t.Fatal("invited with no audit entry")
@@ -577,7 +561,7 @@ func TestAcceptInviteRecordsItsAuditEntryByTheNewAdmin(t *testing.T) {
 
 func TestAcceptInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("invite"), now)
 	failAuditEntries(t, store)
 
 	_, err := store.AcceptInvite(context.Background(), []byte("invite"), []byte("handle"), []byte("credential id"), []byte(`{}`), now, registration)
@@ -597,8 +581,8 @@ func TestAcceptInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 
 func TestOpenInvitesListsOnlyThoseNotAcceptedOrExpired(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("open"), now.Add(time.Hour))
-	givenInvite(t, store, []byte("expired"), now)
+	givenInvite(t, store, []byte("open"), now)
+	givenInvite(t, store, []byte("expired"), twoDaysBefore)
 	givenAdmin(t, store)
 
 	invites, err := store.OpenInvites(context.Background(), now)
@@ -613,7 +597,7 @@ func TestOpenInvitesListsOnlyThoseNotAcceptedOrExpired(t *testing.T) {
 
 func TestRevokeInviteRefusesItsURLAndRecordsItsAuditEntry(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("invite"), now)
 	invites, err := store.OpenInvites(context.Background(), now)
 	if err != nil || len(invites) != 1 {
 		t.Fatalf("invites = %+v (%v), want one", invites, err)
@@ -631,7 +615,7 @@ func TestRevokeInviteRefusesItsURLAndRecordsItsAuditEntry(t *testing.T) {
 
 func TestRevokeInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("invite"), now)
 	invites, err := store.OpenInvites(context.Background(), now)
 	if err != nil || len(invites) != 1 {
 		t.Fatalf("invites = %+v (%v), want one", invites, err)
@@ -650,7 +634,7 @@ func TestRevokeInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 
 func TestRevokeInviteRefusesAnUnknownAcceptedOrExpiredInvite(t *testing.T) {
 	store := openStore(t)
-	givenInvite(t, store, []byte("expired"), now)
+	givenInvite(t, store, []byte("expired"), twoDaysBefore)
 	givenAdmin(t, store)
 
 	// Invitations are numbered in the order they were made: 1 has expired and 2 was accepted.
@@ -663,7 +647,7 @@ func TestRevokeInviteRefusesAnUnknownAcceptedOrExpiredInvite(t *testing.T) {
 func TestAnInvitationNumberIsNeverReused(t *testing.T) {
 	store := openStore(t)
 	givenAdmin(t, store)
-	givenInvite(t, store, []byte("next"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("next"), now)
 
 	invites, err := store.OpenInvites(context.Background(), now)
 
@@ -711,4 +695,27 @@ func TestOpenInvitationsStillWorkOnceNumbered(t *testing.T) {
 
 func revocation(name string) Audit {
 	return Audit{Action: "admin-revoke-invite", Target: name, Day: now}
+}
+
+func TestSessionsAndInvitationsStoreNoClockTime(t *testing.T) {
+	store := openStore(t)
+
+	for _, table := range []string{"admin_sessions", "admin_invites"} {
+		if columns := count(t, store, "SELECT count(*) FROM pragma_table_info('"+table+"') WHERE name = 'expires_at'"); columns != 0 {
+			t.Errorf("%s still has expires_at", table)
+		}
+	}
+}
+
+func TestDeleteSessionsEndsEverySession(t *testing.T) {
+	store := openStore(t)
+	givenSignedInAdmin(t, store, "one", "operator")
+	givenSignedInAdmin(t, store, "two", "guardian")
+
+	if err := store.DeleteSessions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	expectSignedOut(t, store, "one")
+	expectSignedOut(t, store, "two")
 }
