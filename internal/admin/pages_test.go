@@ -526,3 +526,11 @@ func TestAuditPageListsActions(t *testing.T) {
 
 	expectRow(t, response.Body.String(), "2026-12-15", "Made-up Admin", "speaker-withdraw", "spk-0a0b0c")
 }
+
+func TestDevicesRevokeOfAnUnknownDeviceIsNotFound(t *testing.T) {
+	f := newFixture(t)
+
+	response := f.post(t, "/admin/devices/9/revoke", f.signIn(t, RoleOperator), nil)
+
+	expectStatus(t, response, http.StatusNotFound)
+}

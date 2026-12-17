@@ -271,3 +271,31 @@ func TestOverviewCountsEachScopeByNameWhereverItSitsInTheList(t *testing.T) {
 	}
 	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 2, 4}, {"share", 1, 2}, {"training", 1, 2}})
 }
+
+func TestRevokeDeviceRefusesAnUnknownDeviceAndRecordsNothing(t *testing.T) {
+	store := openStore(t)
+
+	err := store.RevokeDevice(context.Background(), 42, deviceRevocation(42))
+
+	expectError(t, err, ErrDeviceUnknown)
+	if entries, err := store.AuditLog(context.Background(), 1); err != nil || len(entries) != 0 {
+		t.Errorf("audit log = %+v (%v), want empty", entries, err)
+	}
+}
+
+func TestRevokingARevokedDeviceKeepsItsFirstDay(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	if err := store.RevokeDevice(context.Background(), device, deviceRevocation(device)); err != nil {
+		t.Fatal(err)
+	}
+	later := Audit{Action: "device-revoke", Target: fmt.Sprintf("%d", device), Day: today.AddDate(0, 0, 1)}
+
+	if err := store.RevokeDevice(context.Background(), device, later); err != nil {
+		t.Fatalf("revoking again: %v, want it quietly accepted", err)
+	}
+	devices, err := store.Devices(context.Background())
+	if err != nil || len(devices) != 1 || devices[0].RevokedOn != day(today) {
+		t.Errorf("devices = %+v (%v), want revoked on %s", devices, err, day(today))
+	}
+}

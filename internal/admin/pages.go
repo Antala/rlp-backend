@@ -115,7 +115,12 @@ func (server *Server) revokeDevice(response http.ResponseWriter, request *http.R
 		return
 	}
 	revoked := store.Audit{Admin: admin.ID, Action: "device-revoke", Target: strconv.FormatInt(device, 10), Day: server.today()}
-	if err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), revoked); err != nil {
+	err := server.rows.RevokeDevice(request.Context(), store.DeviceID(device), revoked)
+	if errors.Is(err, store.ErrDeviceUnknown) {
+		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
+		return
+	}
+	if err != nil {
 		server.renderFailure(response)
 		return
 	}

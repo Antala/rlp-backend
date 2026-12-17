@@ -106,11 +106,13 @@ func (store *Store) Authenticate(ctx context.Context, tokenHash []byte, today ti
 }
 
 // LeaveDevice stops the device's token from authenticating, at the device's own request. What the device uploaded stays.
+// It fails with ErrDeviceUnknown when there is no such device.
 func (store *Store) LeaveDevice(ctx context.Context, device DeviceID, today time.Time) error {
 	return revokeDevice(ctx, store.database, device, today)
 }
 
 // RevokeDevice stops the device's token from authenticating from the audit's day, and records the audit entry with it. What the device uploaded stays.
+// A device already revoked keeps its first day. It fails with ErrDeviceUnknown when there is no such device.
 func (store *Store) RevokeDevice(ctx context.Context, device DeviceID, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		if err := revokeDevice(ctx, transaction, device, audit.Day); err != nil {
@@ -122,6 +124,6 @@ func (store *Store) RevokeDevice(ctx context.Context, device DeviceID, audit Aud
 }
 
 func revokeDevice(ctx context.Context, database querier, device DeviceID, today time.Time) error {
-	_, err := database.ExecContext(ctx, "UPDATE devices SET revoked_on = ? WHERE id = ? AND revoked_on IS NULL", day(today), device)
-	return err
+	result, err := database.ExecContext(ctx, "UPDATE devices SET revoked_on = coalesce(revoked_on, ?) WHERE id = ?", day(today), device)
+	return expectOneRow(result, err, ErrDeviceUnknown)
 }
