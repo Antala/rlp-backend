@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,6 +12,9 @@ import (
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/Antala/rlp-backend/internal/credential"
+	"github.com/Antala/rlp-backend/internal/store"
 )
 
 func (f *fixture) postJSON(t *testing.T, path string, body []byte) *httptest.ResponseRecorder {
@@ -83,11 +87,11 @@ func TestAuthInviteIsSingleUse(t *testing.T) {
 	expectStatus(t, f.postJSON(t, "/admin/invite/"+invite+"/begin", nil), http.StatusNotFound)
 }
 
-func TestAuthInviteExpiresAfter24Hours(t *testing.T) {
+func TestAuthInviteExpiresAfterTheNextDay(t *testing.T) {
 	f := newFixture(t)
 	invite := f.invite(t, RoleOperator)
 	options := f.postJSON(t, "/admin/invite/"+invite+"/begin", nil)
-	f.clock.Advance(24 * time.Hour)
+	f.clock.Advance(39 * time.Hour)
 
 	passkey := newAuthenticator(t, origin, "localhost")
 	response := f.postJSON(t, "/admin/invite/"+invite+"/finish", passkey.create(t, options.Body.Bytes()))
@@ -256,4 +260,37 @@ func TestAuthRevokedInviteIsRefusedAtEveryStep(t *testing.T) {
 	expectStatus(t, f.postJSON(t, "/admin/invite/"+invite+"/begin", nil), http.StatusNotFound)
 	passkey := newAuthenticator(t, origin, "localhost")
 	expectStatus(t, f.postJSON(t, "/admin/invite/"+invite+"/finish", passkey.create(t, options.Body.Bytes())), http.StatusNotFound)
+}
+
+func TestAuthSessionEndsWhenTheServerRestarts(t *testing.T) {
+	f := newFixture(t)
+	session := f.signIn(t, RoleOperator)
+	expectStatus(t, f.get(t, "/admin/", session), http.StatusOK)
+
+	f.restart(t)
+
+	expectRedirect(t, f.get(t, "/admin/", session), "/admin/sign-in")
+}
+
+func TestAuthInviteWorksUntilTheEndOfTheNextDay(t *testing.T) {
+	f := newFixture(t)
+	invite := f.invite(t, RoleOperator)
+	f.clock.Advance(38*time.Hour + 29*time.Minute)
+	expectStatus(t, f.get(t, "/admin/invite/"+invite, ""), http.StatusOK)
+
+	f.clock.Advance(time.Minute)
+
+	expectStatus(t, f.get(t, "/admin/invite/"+invite, ""), http.StatusNotFound)
+}
+
+func TestAuthRestartDeletesEverySession(t *testing.T) {
+	f := newFixture(t)
+	session := f.signIn(t, RoleOperator)
+
+	f.restart(t)
+
+	_, err := f.rows.Session(t.Context(), credential.Hash(session))
+	if !errors.Is(err, store.ErrUnauthorised) {
+		t.Errorf("session after a restart: %v, want it deleted", err)
+	}
 }

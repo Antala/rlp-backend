@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/Antala/rlp-backend/internal/credential"
 	"github.com/Antala/rlp-backend/internal/store"
@@ -11,8 +10,7 @@ import (
 
 const (
 	// The __Host- prefix makes browsers refuse the cookie unless it is Secure, for the whole host and from no other domain.
-	sessionCookie    = "__Host-rlp-session"
-	sessionIdleLimit = 8 * time.Hour
+	sessionCookie = "__Host-rlp-session"
 )
 
 // sessionHash is the stored form of the session token the request carries, if it carries one.
@@ -37,7 +35,14 @@ func (server *Server) signedIn(request *http.Request) (session, error) {
 	if !found {
 		return session{}, store.ErrUnauthorised
 	}
-	admin, err := server.rows.Session(request.Context(), hash, server.now(), sessionIdleLimit)
+	if !server.activity.use(hash, server.now()) {
+		server.proofs.forget(hash)
+		if err := server.rows.DeleteSession(request.Context(), hash); err != nil {
+			return session{}, err
+		}
+		return session{}, store.ErrUnauthorised
+	}
+	admin, err := server.rows.Session(request.Context(), hash)
 	return session{Admin: admin, hash: hash}, err
 }
 
@@ -45,9 +50,10 @@ func (server *Server) signedIn(request *http.Request) (session, error) {
 func (server *Server) startSession(ctx context.Context, response http.ResponseWriter, admin store.AdminID) error {
 	token := newSessionToken()
 	hash := credential.Hash(token)
-	if err := server.rows.CreateSession(ctx, hash, admin, server.now().Add(sessionIdleLimit)); err != nil {
+	if err := server.rows.CreateSession(ctx, hash, admin); err != nil {
 		return err
 	}
+	server.activity.start(hash, server.now())
 	server.proofs.prove(hash, server.now())
 	http.SetCookie(response, &http.Cookie{
 		Name:     sessionCookie,
@@ -71,6 +77,7 @@ func (server *Server) signOut(response http.ResponseWriter, request *http.Reques
 		server.renderFailure(response)
 		return
 	}
+	server.activity.forget(hash)
 	server.proofs.forget(hash)
 	if err := server.audit(request.Context(), admin.ID, "sign-out", adminTarget(admin.ID)); err != nil {
 		server.renderFailure(response)

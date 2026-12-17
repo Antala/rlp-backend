@@ -158,7 +158,7 @@ func TestWithdrawNeedsOneSpeakerID(t *testing.T) {
 	}
 }
 
-func TestAdminInvitePrintsAOneTimeURLValidFor24Hours(t *testing.T) {
+func TestAdminInvitePrintsAOneTimeURLOpenUntilTheEndOfTheNextDay(t *testing.T) {
 	env := newEnvironment(t)
 	env["RLP_ADMIN_URL"] = "https://admin.rlp.example"
 
@@ -172,12 +172,14 @@ func TestAdminInvitePrintsAOneTimeURLValidFor24Hours(t *testing.T) {
 		t.Fatalf("output = %q, want the invitation URL", output)
 	}
 	rows := openRows(t, env)
-	invite, err := rows.Invite(context.Background(), credential.Hash(match[1]), time.Now().Add(23*time.Hour))
+	today := time.Now().UTC()
+	endOfNextDay := time.Date(today.Year(), today.Month(), today.Day()+1, 23, 59, 59, 0, time.UTC)
+	invite, err := rows.Invite(context.Background(), credential.Hash(match[1]), endOfNextDay)
 	if err != nil || invite.Name != "Made-up Steward" || !slices.Equal(invite.Roles, []string{"data-steward", "privacy-officer"}) {
 		t.Errorf("invite = %+v (%v)", invite, err)
 	}
-	if _, err := rows.Invite(context.Background(), credential.Hash(match[1]), time.Now().Add(24*time.Hour+time.Minute)); err == nil {
-		t.Error("the invitation outlives 24 hours")
+	if _, err := rows.Invite(context.Background(), credential.Hash(match[1]), endOfNextDay.Add(time.Second)); err == nil {
+		t.Error("the invitation outlives the next day")
 	}
 	if entry := lastAudit(t, rows); entry.Action != "admin-invite" || entry.Target != "Made-up Steward" {
 		t.Errorf("audit entry %+v", entry)
@@ -236,7 +238,7 @@ func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminI
 		t.Fatal(err)
 	}
 	session := []byte("session " + name)
-	if err := rows.CreateSession(context.Background(), session, admin, time.Now().Add(time.Hour)); err != nil {
+	if err := rows.CreateSession(context.Background(), session, admin); err != nil {
 		t.Fatal(err)
 	}
 	return admin, session
@@ -244,7 +246,7 @@ func givenAdmin(t *testing.T, env environment, name, roles string) (store.AdminI
 
 func signedIn(t *testing.T, rows *store.Store, session []byte) bool {
 	t.Helper()
-	_, err := rows.Session(context.Background(), session, time.Now(), time.Hour)
+	_, err := rows.Session(context.Background(), session)
 	if err != nil && !errors.Is(err, store.ErrUnauthorised) {
 		t.Fatal(err)
 	}

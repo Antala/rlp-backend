@@ -85,7 +85,7 @@ A passkey works only at the address it was made for. If you change `RLP_ADMIN_UR
 sudo docker compose exec backend /rlp-backend admin invite --name "Operator" --role operator
 ```
 
-This prints a link that works once, within 24 hours. Open it through the dashboard address above, and create a passkey. Invite a second admin the same way. One invitation each is enough: once signed in, each admin adds a passkey on a second device from the dashboard's Passkeys page. The roles are `operator`, `data-steward`, `privacy-officer` and `guardian`, comma-separated; the README's Dashboard section says what each can see.
+This prints a link that works once, until the end of the day after it was made (UTC). Open it through the dashboard address above, and create a passkey. Invite a second admin the same way. One invitation each is enough: once signed in, each admin adds a passkey on a second device from the dashboard's Passkeys page. The roles are `operator`, `data-steward`, `privacy-officer` and `guardian`, comma-separated; the README's Dashboard section says what each can see.
 
 ### Everyday commands
 
@@ -124,7 +124,7 @@ Both are recorded in the audit log, a role change with the roles granted, such a
 3. Run `sudo docker compose pull && sudo docker compose up -d`.
 4. Check `https://rlp.example.org/v1/device` answers 401.
 
-After an update, as after any restart, every admin confirms with a passkey before adding another, because the server holds when a passkey was last used in memory only.
+After an update, as after any restart, every admin signs in again, because the server holds when each session was last used in memory only.
 
 To go back, put the previous digest back in `.env` and run step 3 again.
 
@@ -132,7 +132,7 @@ To go back, put the previous digest back in `.env` and run step 3 again.
 
 The server copies its database once when it starts and then every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old. So 30 days after a speaker withdraws, no backup holds them. The Withdrawals page shows that date.
 
-Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session. They age out with the rest, 30 days after they were made.
+Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session, and those made before migration 013 hold `admin_sessions.expires_at` and `admin_invites.expires_at`, when each session and invitation would expire, to the second. They age out with the rest, 30 days after they were made. To be rid of them sooner, delete them from the blob store, and any copy taken off the server; the database can then no longer be restored to those days.
 
 - **With a bucket** (`RLP_BLOB=s3`), the backups are in the bucket, away from the server.
 - **Without a bucket** (`RLP_BLOB=fs`), the backups are on the server's own disk, under `/data/blobs/backups` in the `data` volume, and are lost with it. Copy them off yourself, for example `sudo docker compose cp backend:/data/blobs/backups ./backups`. Treat each copy as the recordings themselves: keep it encrypted, and delete it after 30 days.
@@ -154,7 +154,7 @@ The markers live in the blob store, so a restore can re-apply only those the blo
 
 What a restore loses, and what to do about it:
 
-- **Invitations revoked after the backup day.** The restored database holds them again, open until their 24 hours are up. Run `admin invites` and revoke any of them again.
+- **Invitations revoked after the backup day.** The restored database holds them again, open until the end of the day after each was made. Run `admin invites` and revoke any of them again.
 - **Uploads accepted after the backup day.** Their rows are gone, and the server deletes audio that no row names. Phones do not send them again: each phone counts what the server accepted as acknowledged, so the server stays without them until the phone is told to re-send. TODO: let a phone re-send everything after a restore (issue Antala/rlp-backend#3).
 - **Devices enrolled or rejoined after the backup day.** The restored database does not know their tokens, so their requests get `401` (or `429` for a while, if many unknown tokens arrive at once), and the phone's Settings then says the server revoked its access and to join again. On the Devices page, give a device still listed there a rejoin code, not a new join code, so it keeps its speakers; give a device not listed a new join code.
 - **Devices revoked after the backup day** are no longer revoked. Revoke them again on the Devices page.

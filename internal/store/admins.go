@@ -26,12 +26,15 @@ type Invite struct {
 	Roles []string
 }
 
-// CreateInvite records an invitation, made on the audit's day, that, accepted once before expiresAt, creates an admin with these roles, and records the audit entry with it.
-func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, expiresAt time.Time, audit Audit) error {
+// An invitation is open from the day it is made until the end of the next day, UTC.
+const openInvite = "invited_on >= date(?, '-1 day')"
+
+// CreateInvite records an invitation, made on the audit's day, that, accepted once by the end of the next day, creates an admin with these roles, and records the audit entry with it.
+func (store *Store) CreateInvite(ctx context.Context, name string, roles []string, tokenHash []byte, audit Audit) error {
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		if _, err := transaction.ExecContext(ctx,
-			"INSERT INTO admin_invites (token_hash, name, roles, invited_on, expires_at) VALUES (?, ?, ?, ?, ?)",
-			tokenHash, name, strings.Join(roles, ","), day(audit.Day), expiresAt.Unix(),
+			"INSERT INTO admin_invites (token_hash, name, roles, invited_on) VALUES (?, ?, ?, ?)",
+			tokenHash, name, strings.Join(roles, ","), day(audit.Day.UTC()),
 		); err != nil {
 			return struct{}{}, err
 		}
@@ -45,7 +48,7 @@ func (store *Store) Invite(ctx context.Context, tokenHash []byte, now time.Time)
 	var invite Invite
 	var roles string
 	err := store.database.QueryRowContext(ctx,
-		"SELECT name, roles FROM admin_invites WHERE token_hash = ? AND expires_at > ?", tokenHash, now.Unix(),
+		"SELECT name, roles FROM admin_invites WHERE token_hash = ? AND "+openInvite, tokenHash, day(now.UTC()),
 	).Scan(&invite.Name, &roles)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invite{}, ErrUnauthorised
@@ -60,7 +63,7 @@ func (store *Store) AcceptInvite(ctx context.Context, tokenHash, userHandle, cre
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (AdminID, error) {
 		var name, roles, invitedOn string
 		err := transaction.QueryRowContext(ctx,
-			"DELETE FROM admin_invites WHERE token_hash = ? AND expires_at > ? RETURNING name, roles, invited_on", tokenHash, now.Unix(),
+			"DELETE FROM admin_invites WHERE token_hash = ? AND "+openInvite+" RETURNING name, roles, invited_on", tokenHash, day(now.UTC()),
 		).Scan(&name, &roles, &invitedOn)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrUnauthorised
@@ -165,25 +168,17 @@ func (store *Store) AddPasskey(ctx context.Context, admin AdminID, credentialID,
 	return err
 }
 
-// CreateSession records a session that lasts until expiresAt unless it is used before then.
-func (store *Store) CreateSession(ctx context.Context, tokenHash []byte, admin AdminID, expiresAt time.Time) error {
-	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO admin_sessions (token_hash, admin_id, expires_at) VALUES (?, ?, ?)", tokenHash, admin, expiresAt.Unix(),
-	)
+// CreateSession records a session, which lasts until it is deleted.
+func (store *Store) CreateSession(ctx context.Context, tokenHash []byte, admin AdminID) error {
+	_, err := store.database.ExecContext(ctx, "INSERT INTO admin_sessions (token_hash, admin_id) VALUES (?, ?)", tokenHash, admin)
 	return err
 }
 
-// Session finds the admin of a live session and extends it to idle from now.
-// It fails with ErrUnauthorised for an unknown, ended or expired session.
-func (store *Store) Session(ctx context.Context, tokenHash []byte, now time.Time, idle time.Duration) (Admin, error) {
+// Session finds the admin of a session. It fails with ErrUnauthorised for an unknown or ended session.
+func (store *Store) Session(ctx context.Context, tokenHash []byte) (Admin, error) {
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (Admin, error) {
-		if _, err := transaction.ExecContext(ctx, "DELETE FROM admin_sessions WHERE expires_at <= ?", now.Unix()); err != nil {
-			return Admin{}, err
-		}
 		var admin AdminID
-		err := transaction.QueryRowContext(ctx,
-			"UPDATE admin_sessions SET expires_at = ? WHERE token_hash = ? RETURNING admin_id", now.Add(idle).Unix(), tokenHash,
-		).Scan(&admin)
+		err := transaction.QueryRowContext(ctx, "SELECT admin_id FROM admin_sessions WHERE token_hash = ?", tokenHash).Scan(&admin)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Admin{}, ErrUnauthorised
 		}
@@ -192,6 +187,12 @@ func (store *Store) Session(ctx context.Context, tokenHash []byte, now time.Time
 		}
 		return readAdmin(ctx, transaction, "id", admin)
 	})
+}
+
+// DeleteSessions ends every session.
+func (store *Store) DeleteSessions(ctx context.Context) error {
+	_, err := store.database.ExecContext(ctx, "DELETE FROM admin_sessions")
+	return err
 }
 
 func (store *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
@@ -329,7 +330,7 @@ type InviteSummary struct {
 
 // OpenInvites lists the invitations neither accepted nor expired, in the order they were made.
 func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSummary, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admin_invites WHERE expires_at > ? ORDER BY id", now.Unix())
+	rows, err := store.database.QueryContext(ctx, "SELECT id, name, roles, invited_on FROM admin_invites WHERE "+openInvite+" ORDER BY id", day(now.UTC()))
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +349,7 @@ func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.
 	return inTransaction(ctx, store.database, func(transaction *sql.Tx) (string, error) {
 		var name string
 		err := transaction.QueryRowContext(ctx,
-			"DELETE FROM admin_invites WHERE id = ? AND expires_at > ? RETURNING name", invite, now.Unix(),
+			"DELETE FROM admin_invites WHERE id = ? AND "+openInvite+" RETURNING name", invite, day(now.UTC()),
 		).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrInviteUnknown
