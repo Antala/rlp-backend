@@ -191,15 +191,14 @@ func (server *Server) finishSignIn(response http.ResponseWriter, request *http.R
 		return
 	}
 
-	if err := server.rows.UpdatePasskey(request.Context(), used.ID, encoded); err != nil {
+	token := newSessionToken()
+	signedIn := store.Audit{Admin: admin.ID, Action: "sign-in", Target: adminTarget(admin.ID), Day: server.today()}
+	if err := server.rows.SignIn(request.Context(), used.ID, encoded, credential.Hash(token), admin.ID, signedIn); err != nil {
 		writeCeremonyFailure(response, err)
 		return
 	}
-	if err := server.audit(request.Context(), admin.ID, "sign-in", adminTarget(admin.ID)); err != nil {
-		writeCeremonyFailure(response, err)
-		return
-	}
-	server.finishCeremony(response, request, admin.ID)
+	server.giveSession(response, token)
+	writeJSON(response, http.StatusOK, map[string]string{"location": "/admin/"})
 }
 
 // finishCeremony signs the admin in and tells the script where to go.

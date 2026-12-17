@@ -96,6 +96,71 @@ func TestUpdatePasskeyReplacesTheStoredCredential(t *testing.T) {
 	}
 }
 
+func signingIn(admin AdminID) Audit {
+	return Audit{Admin: admin, Action: "sign-in", Target: fmt.Sprintf("admin %d", admin), Day: now}
+}
+
+func signingOut(admin AdminID) Audit {
+	return Audit{Admin: admin, Action: "sign-out", Target: fmt.Sprintf("admin %d", admin), Day: now}
+}
+
+func TestSignInUpdatesThePasskeyStartsTheSessionAndRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+
+	if err := store.SignIn(context.Background(), []byte("credential id"), []byte(`{"id":"y"}`), []byte("session"), admin.ID, signingIn(admin.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	if signedIn, err := store.Session(context.Background(), []byte("session")); err != nil || signedIn.ID != admin.ID {
+		t.Errorf("session admin %d (%v), want %d", signedIn.ID, err, admin.ID)
+	}
+	if updated, err := store.AdminByUserHandle(context.Background(), []byte("handle")); err != nil || string(updated.Credentials[0]) != `{"id":"y"}` {
+		t.Errorf("credentials = %s (%v), want the update", updated.Credentials, err)
+	}
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Operator", Action: "sign-in", Target: fmt.Sprintf("admin %d", admin.ID)})
+}
+
+func TestSignInIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenAdmin(t, store)
+	failAuditEntries(t, store)
+
+	if err := store.SignIn(context.Background(), []byte("credential id"), []byte(`{"id":"y"}`), []byte("session"), admin.ID, signingIn(admin.ID)); err == nil {
+		t.Fatal("signed in with no audit entry")
+	}
+
+	_, err := store.Session(context.Background(), []byte("session"))
+	expectError(t, err, ErrUnauthorised)
+	if unchanged, err := store.AdminByUserHandle(context.Background(), []byte("handle")); err != nil || string(unchanged.Credentials[0]) != `{"id":"x"}` {
+		t.Errorf("credentials = %s (%v), want the first kept", unchanged.Credentials, err)
+	}
+}
+
+func TestSignOutEndsTheSessionAndRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+
+	if err := store.SignOut(context.Background(), []byte("session admin"), signingOut(admin)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectSignedOut(t, store, "admin")
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Admin: "Made-up admin", Action: "sign-out", Target: fmt.Sprintf("admin %d", admin)})
+}
+
+func TestSignOutIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	admin := givenSignedInAdmin(t, store, "admin", "operator")
+	failAuditEntries(t, store)
+
+	if err := store.SignOut(context.Background(), []byte("session admin"), signingOut(admin)); err == nil {
+		t.Fatal("signed out with no audit entry")
+	}
+
+	expectSignedIn(t, store, "admin")
+}
+
 func TestAnUnknownUserHandleIsUnauthorised(t *testing.T) {
 	store := openStore(t)
 

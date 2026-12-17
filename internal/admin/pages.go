@@ -261,15 +261,6 @@ func (server *Server) auditLog(response http.ResponseWriter, request *http.Reque
 	server.render(response, http.StatusOK, "audit", view{Title: "Audit log", Admin: &admin, Content: entries})
 }
 
-// auditThenRedirect records a completed action and returns the browser to the page it came from.
-func (server *Server) auditThenRedirect(response http.ResponseWriter, request *http.Request, admin store.Admin, action, target, location string) {
-	if err := server.audit(request.Context(), admin.ID, action, target); err != nil {
-		server.renderFailure(response)
-		return
-	}
-	http.Redirect(response, request, location, http.StatusSeeOther)
-}
-
 // pathID reads the {id} path segment as a positive number.
 func pathID(request *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(request.PathValue("id"), 10, 64)

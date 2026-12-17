@@ -49,10 +49,16 @@ func (server *Server) signedIn(request *http.Request) (session, error) {
 // startSession signs the admin in on this browser, with a passkey just used.
 func (server *Server) startSession(ctx context.Context, response http.ResponseWriter, admin store.AdminID) error {
 	token := newSessionToken()
-	hash := credential.Hash(token)
-	if err := server.rows.CreateSession(ctx, hash, admin); err != nil {
+	if err := server.rows.CreateSession(ctx, credential.Hash(token), admin); err != nil {
 		return err
 	}
+	server.giveSession(response, token)
+	return nil
+}
+
+// giveSession hands this browser a session just recorded, as freshly signed in.
+func (server *Server) giveSession(response http.ResponseWriter, token string) {
+	hash := credential.Hash(token)
 	server.activity.start(hash, server.now())
 	server.proofs.prove(hash, server.now())
 	http.SetCookie(response, &http.Cookie{
@@ -63,7 +69,6 @@ func (server *Server) startSession(ctx context.Context, response http.ResponseWr
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	return nil
 }
 
 func (server *Server) signOut(response http.ResponseWriter, request *http.Request, admin store.Admin) {
@@ -73,16 +78,13 @@ func (server *Server) signOut(response http.ResponseWriter, request *http.Reques
 		return
 	}
 	hash := credential.Hash(cookie.Value)
-	if err := server.rows.DeleteSession(request.Context(), hash); err != nil {
+	signedOut := store.Audit{Admin: admin.ID, Action: "sign-out", Target: adminTarget(admin.ID), Day: server.today()}
+	if err := server.rows.SignOut(request.Context(), hash, signedOut); err != nil {
 		server.renderFailure(response)
 		return
 	}
 	server.activity.forget(hash)
 	server.proofs.forget(hash)
-	if err := server.audit(request.Context(), admin.ID, "sign-out", adminTarget(admin.ID)); err != nil {
-		server.renderFailure(response)
-		return
-	}
 	http.SetCookie(response, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	http.Redirect(response, request, "/admin/sign-in", http.StatusSeeOther)
 }
