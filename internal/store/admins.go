@@ -34,7 +34,7 @@ func (store *Store) CreateInvite(ctx context.Context, name string, roles []strin
 	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
 		if _, err := transaction.ExecContext(ctx,
 			"INSERT INTO admin_invites (token_hash, name, roles, invited_on) VALUES (?, ?, ?, ?)",
-			tokenHash, name, strings.Join(roles, ","), day(audit.Day),
+			tokenHash, name, strings.Join(roles, ","), day(audit.Day.UTC()),
 		); err != nil {
 			return struct{}{}, err
 		}

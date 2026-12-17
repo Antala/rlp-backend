@@ -132,7 +132,7 @@ To go back, put the previous digest back in `.env` and run step 3 again.
 
 The server copies its database once when it starts and then every 24 hours, to `backups/YYYY-MM-DD.sqlite` in the blob store, and deletes copies 30 days old. So 30 days after a speaker withdraws, no backup holds them. The Withdrawals page shows that date.
 
-Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session, and those made before migration 013 hold `admin_sessions.expires_at` and `admin_invites.expires_at`, when each session and invitation would expire, to the second. They age out with the rest, 30 days after they were made; to be rid of them sooner, delete them from the blob store.
+Backups made before the update that applied migration 011 still hold `admin_sessions.proved_at`, the time a passkey was last used on each session, and those made before migration 013 hold `admin_sessions.expires_at` and `admin_invites.expires_at`, when each session and invitation would expire, to the second. They age out with the rest, 30 days after they were made. To be rid of them sooner, delete them from the blob store, and any copy taken off the server; the database can then no longer be restored to those days.
 
 - **With a bucket** (`RLP_BLOB=s3`), the backups are in the bucket, away from the server.
 - **Without a bucket** (`RLP_BLOB=fs`), the backups are on the server's own disk, under `/data/blobs/backups` in the `data` volume, and are lost with it. Copy them off yourself, for example `sudo docker compose cp backend:/data/blobs/backups ./backups`. Treat each copy as the recordings themselves: keep it encrypted, and delete it after 30 days.

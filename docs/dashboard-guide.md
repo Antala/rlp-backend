@@ -37,7 +37,7 @@ You are now signed in. A passkey works only at the address it was made for, so a
 
 **Keep a second passkey.** If your only passkey is lost, you cannot sign in. Add a second one on another device straight away, as [Add a second passkey](#add-a-second-passkey) describes.
 
-If the page says "Invitation not found", the link has been used, was revoked or is older than the end of the day after it was made (UTC): ask whoever runs the server for a new one.
+If the page says "Invitation not found", the link has been used, was revoked or has expired (it works until the end of the day after it was made, UTC): ask whoever runs the server for a new one.
 
 ### Sign in and out
 

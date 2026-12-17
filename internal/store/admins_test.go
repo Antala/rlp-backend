@@ -773,3 +773,16 @@ func TestOpenInvitationsAndSessionsSurviveDroppingTheirExpiry(t *testing.T) {
 		t.Errorf("invite = %+v (%v), want it still open", invite, err)
 	}
 }
+
+func TestInviteDayIsTheUTCDayWhateverTheAuditDaysZone(t *testing.T) {
+	store := openStore(t)
+	// 2026-12-15 20:00 UTC, which is already 2026-12-16 in UTC+13.
+	madeAt := time.Date(2026, 12, 16, 9, 0, 0, 0, time.FixedZone("UTC+13", 13*60*60))
+	if err := store.CreateInvite(context.Background(), "Operator", []string{"operator"}, []byte("invite"), invitation("Operator", madeAt)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.Invite(context.Background(), []byte("invite"), time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC))
+
+	expectError(t, err, ErrUnauthorised)
+}
