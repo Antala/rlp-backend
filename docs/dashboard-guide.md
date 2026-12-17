@@ -169,7 +169,7 @@ Every change made on the dashboard is recorded, with every sign-in and sign-out,
 
 ![The Audit log, listing actions by day](images/dashboard-audit.png)
 
-Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number or an admin number, with the roles granted for a role change, such as `admin 7: guardian,data-steward`. It records no time of day and no address. Entries cannot be changed or deleted.
+Each entry has the day, who did it ("command line" for the server's command line), the action and what it acted on: a device by its number or label, a speaker number, a snapshot number, a breach number or an admin number, with the roles granted for a role change, such as `admin 7: guardian,data-steward`. An invitation names who it is for, and a revoked one its number and who it was for, such as `invitation 3: Data steward`. It records no time of day and no address. Entries cannot be changed or deleted.
 
 Look through it now and then for anything you do not recognise, such as a sign-in by an admin who is away, or a device revoked without a reason you know of. Tell the other admins if you find one.
 
