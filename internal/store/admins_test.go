@@ -594,3 +594,62 @@ func TestAcceptInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
 		t.Errorf("%d passkeys, want none", passkeys)
 	}
 }
+
+func TestOpenInvitesListsOnlyThoseNotAcceptedOrExpired(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("open"), now.Add(time.Hour))
+	givenInvite(t, store, []byte("expired"), now)
+	givenAdmin(t, store)
+
+	invites, err := store.OpenInvites(context.Background(), now)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(invites) != 1 || invites[0].Name != "Operator" || invites[0].InvitedOn != "2026-12-15" || !slices.Equal(invites[0].Roles, []string{"operator", "guardian"}) {
+		t.Fatalf("invites = %+v, want the open one", invites)
+	}
+}
+
+func TestRevokeInviteRefusesItsURLAndRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	invites, _ := store.OpenInvites(context.Background(), now)
+
+	err := store.RevokeInvite(context.Background(), invites[0].ID, now, Audit{Action: "invite-revoked", Target: "Operator", Day: now})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Invite(context.Background(), []byte("invite"), now)
+	expectError(t, err, ErrUnauthorised)
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "invite-revoked", Target: "Operator"})
+}
+
+func TestRevokeInviteIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("invite"), now.Add(time.Hour))
+	invites, _ := store.OpenInvites(context.Background(), now)
+	failAuditEntries(t, store)
+
+	err := store.RevokeInvite(context.Background(), invites[0].ID, now, Audit{Action: "invite-revoked", Target: "Operator", Day: now})
+
+	if err == nil {
+		t.Fatal("revoked with no audit entry")
+	}
+	if _, err := store.Invite(context.Background(), []byte("invite"), now); err != nil {
+		t.Errorf("invitation: %v, want it still open", err)
+	}
+}
+
+func TestRevokeInviteRefusesAnUnknownAcceptedOrExpiredInvite(t *testing.T) {
+	store := openStore(t)
+	givenInvite(t, store, []byte("expired"), now)
+	givenAdmin(t, store)
+	audit := Audit{Action: "invite-revoked", Target: "Operator", Day: now}
+
+	// Invitations are numbered in the order they were made: 1 has expired and 2 was accepted.
+	for _, id := range []InviteID{1, 2, 42} {
+		expectError(t, store.RevokeInvite(context.Background(), id, now, audit), ErrInviteUnknown)
+	}
+}

@@ -203,6 +203,9 @@ func TestAdminInviteNeedsANameAndKnownRoles(t *testing.T) {
 		{"admin"},
 		{"admin", "revoke"},
 		{"admin", "list", "--id", "1"},
+		{"admin", "invites", "--id", "1"},
+		{"admin", "revoke-invite"},
+		{"admin", "revoke-invite", "--id", "1", "extra"},
 		{"admin", "remove"},
 		{"admin", "remove", "--id", "1", "extra"},
 		{"admin", "roles", "--role", "operator"},
@@ -374,5 +377,47 @@ func TestAdminRolesRefusesToTakeTheLastPrivacyOfficerWithoutAllowLast(t *testing
 	}
 	if status, _, errorOutput := runCommand(t, env, "admin", "roles", "--id", id, "--role", "guardian", "--allow-last"); status != 0 {
 		t.Fatalf("with --allow-last: status %d: %s", status, errorOutput)
+	}
+}
+
+func TestAdminInvitesListsOpenInvitationsAndRevokeInviteRefusesItsURL(t *testing.T) {
+	env := newEnvironment(t)
+	status, output, errorOutput := runCommand(t, env, "admin", "invite", "--name", "Made-up Steward", "--role", "data-steward")
+	if status != 0 {
+		t.Fatalf("invite: status %d: %s", status, errorOutput)
+	}
+	token := output[strings.LastIndex(output, "/")+1 : len(output)-1]
+
+	status, output, errorOutput = runCommand(t, env, "admin", "invites")
+
+	if status != 0 {
+		t.Fatalf("invites: status %d: %s", status, errorOutput)
+	}
+	today := time.Now().UTC().Format(time.DateOnly)
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	if len(lines) != 2 || !slices.Equal(strings.Fields(lines[0]), []string{"INVITE", "NAME", "ROLES", "INVITED"}) ||
+		!slices.Equal(strings.Fields(lines[1]), []string{"1", "Made-up", "Steward", "data-steward", today}) {
+		t.Fatalf("output = %q, want a header and the invitation", output)
+	}
+
+	status, output, errorOutput = runCommand(t, env, "admin", "revoke-invite", "--id", "1")
+
+	if status != 0 || output != "revoked invitation 1\n" {
+		t.Fatalf("revoke-invite: status %d, output %q: %s", status, output, errorOutput)
+	}
+	rows := openRows(t, env)
+	if _, err := rows.Invite(context.Background(), credential.Hash(token), time.Now()); !errors.Is(err, store.ErrUnauthorised) {
+		t.Errorf("the revoked invitation is still open: %v", err)
+	}
+	if entry := lastAudit(t, rows); entry.Action != "invite-revoked" || entry.Target != "invitation 1: Made-up Steward" || entry.Admin != "" {
+		t.Errorf("audit entry %+v", entry)
+	}
+}
+
+func TestAdminRevokeInviteOfAnUnknownInvitationFails(t *testing.T) {
+	status, _, errorOutput := runCommand(t, newEnvironment(t), "admin", "revoke-invite", "--id", "42")
+
+	if status != 1 || !strings.Contains(errorOutput, "no such open invitation") {
+		t.Errorf("status %d, output %q; want 1 saying there is no such open invitation", status, errorOutput)
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -314,4 +315,47 @@ func refuseLastHolder(ctx context.Context, transaction *sql.Tx, admin AdminID, t
 		}
 	}
 	return nil
+}
+
+type InviteID int64
+
+var ErrInviteUnknown = errors.New("store: no such open invitation")
+
+// InviteSummary is an open invitation as the command line lists it. InvitedOn is a YYYY-MM-DD day.
+type InviteSummary struct {
+	ID        InviteID
+	Name      string
+	Roles     []string
+	InvitedOn string
+}
+
+// OpenInvites lists the invitations neither accepted nor expired, in the order they were made.
+func (store *Store) OpenInvites(ctx context.Context, now time.Time) ([]InviteSummary, error) {
+	rows, err := store.database.QueryContext(ctx, "SELECT rowid, name, roles, invited_on FROM admin_invites WHERE expires_at > ? ORDER BY rowid", now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	return scanAll(rows, func(rows *sql.Rows) (InviteSummary, error) {
+		var invite InviteSummary
+		var roles string
+		err := rows.Scan(&invite.ID, &invite.Name, &roles, &invite.InvitedOn)
+		invite.Roles = strings.Split(roles, ",")
+		return invite, err
+	})
+}
+
+// RevokeInvite deletes an open invitation, so its URL is refused, and records the audit entry with it.
+// It fails with ErrInviteUnknown for an unknown, accepted or expired invitation.
+func (store *Store) RevokeInvite(ctx context.Context, invite InviteID, now time.Time, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx, "DELETE FROM admin_invites WHERE rowid = ? AND expires_at > ?", invite, now.Unix())
+		if err != nil {
+			return struct{}{}, err
+		}
+		if deleted, err := result.RowsAffected(); err != nil || deleted == 0 {
+			return struct{}{}, cmp.Or(err, ErrInviteUnknown)
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }

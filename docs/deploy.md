@@ -97,6 +97,8 @@ Run each in `/opt/rlp`:
 | Withdraw a speaker | `sudo docker compose exec backend /rlp-backend withdraw spk-3fa29c` (or the dashboard's Withdrawals page) |
 | See the logs | `sudo docker compose logs backend` |
 | Take a backup now | `sudo docker compose exec backend /rlp-backend backup` |
+| List open invitations | `sudo docker compose exec backend /rlp-backend admin invites` |
+| Revoke an invitation | `sudo docker compose exec backend /rlp-backend admin revoke-invite --id 2` |
 | List the admins | `sudo docker compose exec backend /rlp-backend admin list` |
 | Remove an admin | `sudo docker compose exec backend /rlp-backend admin remove --id 3` |
 | Change an admin's roles | `sudo docker compose exec backend /rlp-backend admin roles --id 3 --role data-steward,guardian` |
@@ -104,6 +106,8 @@ Run each in `/opt/rlp`:
 Label a phone with something like "Phone 3", never a person's name.
 
 ### Admins
+
+If an invitation went to the wrong person, or its URL may have been seen by someone else, find its number with `admin invites` and run `admin revoke-invite --id N`. Its URL then shows "Invitation not found".
 
 `admin list` shows each admin's number, name, roles and the day they were invited. An admin who accepted two invitations is listed twice.
 
