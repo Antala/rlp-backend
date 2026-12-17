@@ -106,6 +106,15 @@ func (store *Store) Close() error {
 	return store.database.Close()
 }
 
+// ClearFreeSpace rewrites the database without its free pages and empties its log, so that neither file holds a row deleted earlier.
+// It fails while another process is reading the database.
+func (store *Store) ClearFreeSpace(ctx context.Context) error {
+	if _, err := store.database.ExecContext(ctx, "VACUUM"); err != nil {
+		return err
+	}
+	return emptyLog(ctx, store.database)
+}
+
 // Checkpoint moves what the write-ahead log of the database at path holds into the database file, and empties the log.
 // It neither creates nor migrates the database, and nothing else may be writing to it.
 // It fails with ErrDamaged when SQLite cannot read the file as a database.

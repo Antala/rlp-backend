@@ -64,6 +64,9 @@ func serve(ctx context.Context, arguments []string, getenv func(string) string, 
 	if err := rows.DeleteExpiredEnrolments(ctx, time.Now()); err != nil {
 		return err
 	}
+	if err := rows.ClearFreeSpace(ctx); err != nil {
+		return err
+	}
 	deviceAPI := api.New(api.Config{Rows: rows, Blobs: blobs, Logger: logger, Now: time.Now})
 	dashboardHandler, err := admin.New(admin.Config{
 		Rows:              rows,
