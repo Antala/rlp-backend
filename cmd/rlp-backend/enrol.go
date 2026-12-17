@@ -48,15 +48,7 @@ func enrol(ctx context.Context, arguments []string, getenv func(string) string, 
 func issueJoinText(ctx context.Context, rows *store.Store, label string, device store.DeviceID, publicURL string) (string, error) {
 	now := time.Now()
 	if device == 0 {
-		text, err := enrolment.New(ctx, rows, label, publicURL, now)
-		if err != nil {
-			return "", err
-		}
-		return text, rows.AppendAudit(ctx, 0, "device-enrol", label, now.UTC())
+		return enrolment.New(ctx, rows, label, publicURL, now, store.Audit{Action: "device-enrol", Target: label, Day: now.UTC()})
 	}
-	text, err := enrolment.ForDevice(ctx, rows, device, publicURL, now)
-	if err != nil {
-		return "", err
-	}
-	return text, rows.AppendAudit(ctx, 0, "device-reenrol", strconv.FormatInt(int64(device), 10), now.UTC())
+	return enrolment.ForDevice(ctx, rows, device, publicURL, now, store.Audit{Action: "device-reenrol", Target: strconv.FormatInt(int64(device), 10), Day: now.UTC()})
 }

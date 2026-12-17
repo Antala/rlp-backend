@@ -21,22 +21,34 @@ func insertDevice(ctx context.Context, database querier, label string, tokenHash
 	return device, err
 }
 
-// CreateEnrolment records a code a phone can redeem once, before expiresAt, to become a device with this label.
-func (store *Store) CreateEnrolment(ctx context.Context, label string, codeHash []byte, expiresAt time.Time) error {
-	_, err := store.database.ExecContext(ctx,
-		"INSERT INTO enrolments (code_hash, label, expires_at) VALUES (?, ?, ?)",
-		codeHash, label, expiresAt.Unix(),
-	)
+// CreateEnrolment records a code a phone can redeem once, before expiresAt, to become a device with this label, and records the audit entry with it.
+func (store *Store) CreateEnrolment(ctx context.Context, label string, codeHash []byte, expiresAt time.Time, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		if _, err := transaction.ExecContext(ctx,
+			"INSERT INTO enrolments (code_hash, label, expires_at) VALUES (?, ?, ?)",
+			codeHash, label, expiresAt.Unix(),
+		); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
 	return err
 }
 
-// CreateReenrolment records a code that, redeemed once before expiresAt, gives device a new token and keeps what it owns.
-func (store *Store) CreateReenrolment(ctx context.Context, device DeviceID, codeHash []byte, expiresAt time.Time) error {
-	result, err := store.database.ExecContext(ctx,
-		"INSERT INTO enrolments (code_hash, label, expires_at, device_id) SELECT ?, label, ?, id FROM devices WHERE id = ?",
-		codeHash, expiresAt.Unix(), device,
-	)
-	return expectOneRow(result, err, ErrDeviceUnknown)
+// CreateReenrolment records a code that, redeemed once before expiresAt, gives device a new token and keeps what it owns, and records the audit entry with it.
+// It fails with ErrDeviceUnknown when there is no such device.
+func (store *Store) CreateReenrolment(ctx context.Context, device DeviceID, codeHash []byte, expiresAt time.Time, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		result, err := transaction.ExecContext(ctx,
+			"INSERT INTO enrolments (code_hash, label, expires_at, device_id) SELECT ?, label, ?, id FROM devices WHERE id = ?",
+			codeHash, expiresAt.Unix(), device,
+		)
+		if err := expectOneRow(result, err, ErrDeviceUnknown); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
 }
 
 // Redeem uses up an enrolment and creates its device, or replaces the token of the device it names, which tokenHash then authenticates.

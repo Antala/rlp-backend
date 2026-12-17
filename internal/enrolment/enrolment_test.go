@@ -43,7 +43,7 @@ func codeFrom(t *testing.T, text string) string {
 func TestNewIssuesACodeForANewDeviceValidForAnHour(t *testing.T) {
 	rows := openStore(t)
 
-	text, err := New(context.Background(), rows, "Phone 3", "https://rlp.example", now)
+	text, err := New(context.Background(), rows, "Phone 3", "https://rlp.example", now, store.Audit{Action: "device-enrol", Target: "Phone 3", Day: now})
 
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestForDeviceIssuesACodeThatKeepsTheDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text, err := ForDevice(context.Background(), rows, device, "https://rlp.example", now)
+	text, err := ForDevice(context.Background(), rows, device, "https://rlp.example", now, store.Audit{Action: "device-reenrol", Target: "made-up target", Day: now})
 
 	if err != nil {
 		t.Fatal(err)

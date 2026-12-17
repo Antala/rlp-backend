@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -10,7 +11,7 @@ var now = time.Date(2026, 12, 15, 9, 30, 0, 0, time.UTC)
 
 func givenEnrolment(t *testing.T, store *Store, codeHash []byte, expiresAt time.Time) {
 	t.Helper()
-	if err := store.CreateEnrolment(context.Background(), "Phone 1", codeHash, expiresAt); err != nil {
+	if err := store.CreateEnrolment(context.Background(), "Phone 1", codeHash, expiresAt, enrol("Phone 1")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,7 +127,7 @@ func TestRedeemingAReenrolmentReplacesTheTokenAndKeepsWhatTheDeviceOwns(t *testi
 	if err := store.RevokeDevice(context.Background(), device, today); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour)); err != nil {
+	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour), reenrol(device)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -153,7 +154,62 @@ func TestRedeemingAReenrolmentReplacesTheTokenAndKeepsWhatTheDeviceOwns(t *testi
 func TestReenrolmentOfAnUnknownDeviceIsRefused(t *testing.T) {
 	store := openStore(t)
 
-	err := store.CreateReenrolment(context.Background(), 42, []byte("code"), now.Add(time.Hour))
+	err := store.CreateReenrolment(context.Background(), 42, []byte("code"), now.Add(time.Hour), reenrol(42))
 
 	expectError(t, err, ErrDeviceUnknown)
+	if entries := count(t, store, "SELECT count(*) FROM audit_log"); entries != 0 {
+		t.Errorf("%d audit entries, want none", entries)
+	}
+}
+
+func enrol(label string) Audit {
+	return Audit{Action: "device-enrol", Target: label, Day: now}
+}
+
+func reenrol(device DeviceID) Audit {
+	return Audit{Action: "device-reenrol", Target: fmt.Sprintf("%d", device), Day: now}
+}
+
+func TestCreateEnrolmentRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+
+	givenEnrolment(t, store, []byte("code"), now.Add(time.Hour))
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-enrol", Target: "Phone 1"})
+}
+
+func TestCreateEnrolmentIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	failAuditEntries(t, store)
+
+	if err := store.CreateEnrolment(context.Background(), "Phone 1", []byte("code"), now.Add(time.Hour), enrol("Phone 1")); err == nil {
+		t.Fatal("enrolment created with no audit entry")
+	}
+
+	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
+	expectError(t, err, ErrUnauthorised)
+}
+
+func TestCreateReenrolmentRecordsItsAuditEntry(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+
+	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour), reenrol(device)); err != nil {
+		t.Fatal(err)
+	}
+
+	expectLastAudit(t, store, AuditEntry{Day: "2026-12-15", Action: "device-reenrol", Target: fmt.Sprintf("%d", device)})
+}
+
+func TestCreateReenrolmentIsUndoneWhenItsAuditEntryFails(t *testing.T) {
+	store := openStore(t)
+	device := createDevice(t, store, "Phone 1")
+	failAuditEntries(t, store)
+
+	if err := store.CreateReenrolment(context.Background(), device, []byte("code"), now.Add(time.Hour), reenrol(device)); err == nil {
+		t.Fatal("re-enrolment created with no audit entry")
+	}
+
+	_, err := store.Redeem(context.Background(), []byte("code"), []byte("token"), now)
+	expectError(t, err, ErrUnauthorised)
 }

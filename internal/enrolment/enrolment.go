@@ -14,20 +14,20 @@ import (
 
 const lifetime = time.Hour
 
-// New issues a code that enrols a new device with this label, and returns the join text.
-func New(ctx context.Context, rows *store.Store, label, publicURL string, now time.Time) (string, error) {
+// New issues a code that enrols a new device with this label, records audit's entry with it, and returns the join text.
+func New(ctx context.Context, rows *store.Store, label, publicURL string, now time.Time, audit store.Audit) (string, error) {
 	code := credential.NewEnrolmentCode()
-	if err := rows.CreateEnrolment(ctx, label, credential.Hash(code), now.Add(lifetime)); err != nil {
+	if err := rows.CreateEnrolment(ctx, label, credential.Hash(code), now.Add(lifetime), audit); err != nil {
 		return "", err
 	}
 	return joinText(publicURL, code)
 }
 
-// ForDevice issues a code that gives an enrolled device a new token, keeping what it owns, and returns the join text.
+// ForDevice issues a code that gives an enrolled device a new token, keeping what it owns, records audit's entry with it, and returns the join text.
 // It fails with store.ErrDeviceUnknown when there is no such device.
-func ForDevice(ctx context.Context, rows *store.Store, device store.DeviceID, publicURL string, now time.Time) (string, error) {
+func ForDevice(ctx context.Context, rows *store.Store, device store.DeviceID, publicURL string, now time.Time, audit store.Audit) (string, error) {
 	code := credential.NewEnrolmentCode()
-	if err := rows.CreateReenrolment(ctx, device, credential.Hash(code), now.Add(lifetime)); err != nil {
+	if err := rows.CreateReenrolment(ctx, device, credential.Hash(code), now.Add(lifetime), audit); err != nil {
 		return "", err
 	}
 	return joinText(publicURL, code)

@@ -46,12 +46,9 @@ func (server *Server) enrolDevice(response http.ResponseWriter, request *http.Re
 		server.renderDevices(response, request, admin, http.StatusBadRequest, labelProblem)
 		return
 	}
-	text, err := enrolment.New(request.Context(), server.rows, label, server.publicURL, server.now())
+	enrolled := store.Audit{Admin: admin.ID, Action: "device-enrol", Target: label, Day: server.today()}
+	text, err := enrolment.New(request.Context(), server.rows, label, server.publicURL, server.now(), enrolled)
 	if err != nil {
-		server.renderFailure(response)
-		return
-	}
-	if err := server.audit(request.Context(), admin.ID, "device-enrol", label); err != nil {
 		server.renderFailure(response)
 		return
 	}
@@ -64,16 +61,13 @@ func (server *Server) reenrolDevice(response http.ResponseWriter, request *http.
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
-	text, err := enrolment.ForDevice(request.Context(), server.rows, store.DeviceID(device), server.publicURL, server.now())
+	reenrolled := store.Audit{Admin: admin.ID, Action: "device-reenrol", Target: strconv.FormatInt(device, 10), Day: server.today()}
+	text, err := enrolment.ForDevice(request.Context(), server.rows, store.DeviceID(device), server.publicURL, server.now(), reenrolled)
 	if errors.Is(err, store.ErrDeviceUnknown) {
 		server.renderMessage(response, http.StatusNotFound, "Not found", "There is no such device.")
 		return
 	}
 	if err != nil {
-		server.renderFailure(response)
-		return
-	}
-	if err := server.audit(request.Context(), admin.ID, "device-reenrol", strconv.FormatInt(device, 10)); err != nil {
 		server.renderFailure(response)
 		return
 	}
