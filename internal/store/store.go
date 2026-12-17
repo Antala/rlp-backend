@@ -71,7 +71,7 @@ func readMigrations() []string {
 
 // Open opens or creates the database at path and brings its schema up to date.
 func Open(ctx context.Context, path string) (*Store, error) {
-	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
+	database, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=secure_delete(1)&_pragma=temp_store(2)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +106,15 @@ func (store *Store) Close() error {
 	return store.database.Close()
 }
 
+// ClearFreeSpace rewrites the database without its free pages and empties its log, so that neither file holds a row deleted earlier.
+// It fails when a reader outlasts the busy timeout.
+func (store *Store) ClearFreeSpace(ctx context.Context) error {
+	if _, err := store.database.ExecContext(ctx, "VACUUM"); err != nil {
+		return err
+	}
+	return emptyLog(ctx, store.database)
+}
+
 // Checkpoint moves what the write-ahead log of the database at path holds into the database file, and empties the log.
 // It neither creates nor migrates the database, and nothing else may be writing to it.
 // It fails with ErrDamaged when SQLite cannot read the file as a database.
@@ -119,8 +128,7 @@ func Checkpoint(ctx context.Context, path string) error {
 	}
 	defer database.Close()
 
-	var busy, logged, moved int
-	err = database.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved)
+	err = emptyLog(ctx, database)
 	var failure *sqlite.Error
 	if errors.As(err, &failure) && (failure.Code()&0xff == sqlite3.SQLITE_NOTADB || failure.Code()&0xff == sqlite3.SQLITE_CORRUPT) {
 		return fmt.Errorf("%w: %v", ErrDamaged, err)
@@ -128,10 +136,25 @@ func Checkpoint(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	return database.Close()
+}
+
+// EmptyLog moves the write-ahead log into the database file and truncates the log.
+// It fails when a reader outlasts the busy timeout.
+func (store *Store) EmptyLog(ctx context.Context) error {
+	return emptyLog(ctx, store.database)
+}
+
+// emptyLog moves the write-ahead log into the database file and truncates the log.
+func emptyLog(ctx context.Context, database *sql.DB) error {
+	var busy, logged, moved int
+	if err := database.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logged, &moved); err != nil {
+		return err
+	}
 	if busy != 0 {
 		return errors.New("store: the database is in use, so its log could not be emptied")
 	}
-	return database.Close()
+	return nil
 }
 
 // inTransaction commits when work succeeds and rolls back otherwise.
@@ -148,6 +171,17 @@ func inTransaction[T any](ctx context.Context, database *sql.DB, work func(*sql.
 		return zero, err
 	}
 	return result, transaction.Commit()
+}
+
+// inWithdrawal runs work as inTransaction does, then empties the log, whose earlier pages still hold the rows work deleted.
+// A log that a reader keeps from emptying waits for the next EmptyLog, so that the committed withdrawal still succeeds.
+func inWithdrawal[T any](ctx context.Context, database *sql.DB, work func(*sql.Tx) (T, error)) (T, error) {
+	result, err := inTransaction(ctx, database, work)
+	if err != nil {
+		return result, err
+	}
+	_ = emptyLog(ctx, database)
+	return result, nil
 }
 
 func day(date time.Time) string {

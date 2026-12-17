@@ -120,6 +120,14 @@ func TestOpenEnforcesForeignKeys(t *testing.T) {
 	}
 }
 
+func TestOpenKeepsTemporaryFilesInMemory(t *testing.T) {
+	store := openStore(t)
+
+	if place := count(t, store, "PRAGMA temp_store"); place != 2 {
+		t.Errorf("temp_store = %d, want 2", place)
+	}
+}
+
 func TestPutSpeakerStoresThenIsUnchanged(t *testing.T) {
 	store := openStore(t)
 	device := createDevice(t, store, "Phone 1")
