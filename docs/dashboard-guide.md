@@ -52,11 +52,20 @@ Chrome and Firefox keep you signed in at `http://localhost`. Whether Safari does
 ### Add a second passkey
 
 1. Choose **Passkeys** at the top of any page. It lists your passkeys, each with its name and the day it was added; the one you made when you accepted your invitation is called "first passkey".
-2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have.
+2. Choose **Add a passkey**. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you: choose **Confirm with a passkey** and use a passkey you already have, then choose **Add a passkey** again.
 3. Name the new passkey after the device that will hold it, such as "work laptop", in 1 to 40 characters.
 4. Choose **Create a passkey**, and follow what your browser asks.
 
-The new passkey signs in to the same account, with the same name and roles. Adding one is recorded in the Audit log as `passkey-add`. A passkey cannot yet be removed from the dashboard; if one is lost, tell whoever runs the server.
+The new passkey signs in to the same account, with the same name and roles. Adding one is recorded in the Audit log as `passkey-add`.
+
+### Remove a passkey
+
+Remove a passkey when its device is lost, given away or no longer used.
+
+1. Choose **Passkeys** at the top of any page.
+2. Choose **Remove** on the passkey's row. If you signed in more than 5 minutes ago, the dashboard first asks you to confirm it is you with a passkey you already have; then choose **Remove** again.
+
+The removed passkey no longer signs in. Your only passkey has no **Remove**: add another first. Removing one is recorded in the Audit log as `passkey-remove`. It does not end a session already signed in; that ends after 8 hours without use, or when the server restarts.
 
 ## Overview: everyone
 
@@ -203,7 +212,7 @@ The same rejoin code is the answer when a phone is reset or replaced: give it a 
 
 ### An admin leaves, or loses their passkey
 
-An admin who has lost a passkey but has a second one signs in with that. One who has lost every passkey needs a new invitation from whoever runs the server.
+An admin who has lost a passkey but has a second one signs in with that and removes the lost one, as [Remove a passkey](#remove-a-passkey) describes. One who has lost every passkey needs a new invitation from whoever runs the server.
 
 When an admin leaves, or a passkey may be in someone else's hands, tell whoever runs the server. They remove that admin's account from the command line: its passkeys stop working and any open session goes back to the sign-in page on its next click. An admin who accepted two invitations has two accounts, so both are removed. If a passkey may be in someone else's hands, also record it in the Breach log, and look through the Audit log for sign-ins you do not recognise.
 

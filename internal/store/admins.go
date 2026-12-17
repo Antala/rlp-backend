@@ -132,19 +132,20 @@ func updatePasskey(ctx context.Context, database querier, credentialID, credenti
 
 // Passkey is one of an admin's passkeys as the dashboard lists it. AddedOn is a YYYY-MM-DD day.
 type Passkey struct {
-	Name    string
-	AddedOn string
+	CredentialID []byte
+	Name         string
+	AddedOn      string
 }
 
 // Passkeys lists an admin's passkeys in the order they were added.
 func (store *Store) Passkeys(ctx context.Context, admin AdminID) ([]Passkey, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT name, created_on FROM passkeys WHERE admin_id = ? ORDER BY rowid", admin)
+	rows, err := store.database.QueryContext(ctx, "SELECT credential_id, name, created_on FROM passkeys WHERE admin_id = ? ORDER BY rowid", admin)
 	if err != nil {
 		return nil, err
 	}
 	return scanAll(rows, func(rows *sql.Rows) (Passkey, error) {
 		var passkey Passkey
-		err := rows.Scan(&passkey.Name, &passkey.AddedOn)
+		err := rows.Scan(&passkey.CredentialID, &passkey.Name, &passkey.AddedOn)
 		return passkey, err
 	})
 }
@@ -166,6 +167,33 @@ func (store *Store) AddPasskey(ctx context.Context, admin AdminID, credentialID,
 		}
 		if added == 0 {
 			return struct{}{}, ErrUnauthorised
+		}
+		return struct{}{}, appendAudit(ctx, transaction, audit)
+	})
+	return err
+}
+
+// RemovePasskey deletes one of an admin's passkeys and records the audit entry with it.
+// It fails with ErrPasskeyUnknown for a passkey that is not theirs, and with ErrLastPasskey for the only one they have.
+func (store *Store) RemovePasskey(ctx context.Context, admin AdminID, credentialID []byte, audit Audit) error {
+	_, err := inTransaction(ctx, store.database, func(transaction *sql.Tx) (struct{}, error) {
+		var held, total int
+		err := transaction.QueryRowContext(ctx,
+			"SELECT count(*) FILTER (WHERE credential_id = ?), count(*) FROM passkeys WHERE admin_id = ?",
+			credentialID, admin,
+		).Scan(&held, &total)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if held == 0 {
+			return struct{}{}, ErrPasskeyUnknown
+		}
+		if total == 1 {
+			return struct{}{}, ErrLastPasskey
+		}
+
+		if _, err := transaction.ExecContext(ctx, "DELETE FROM passkeys WHERE credential_id = ? AND admin_id = ?", credentialID, admin); err != nil {
+			return struct{}{}, err
 		}
 		return struct{}{}, appendAudit(ctx, transaction, audit)
 	})
@@ -238,9 +266,11 @@ func (store *Store) SignOut(ctx context.Context, tokenHash []byte, audit Audit) 
 }
 
 var (
-	ErrAdminUnknown  = errors.New("store: no such admin")
-	ErrLastHolder    = errors.New("store: no other admin holds the role")
-	ErrInviteUnknown = errors.New("store: no such open invitation")
+	ErrAdminUnknown   = errors.New("store: no such admin")
+	ErrLastHolder     = errors.New("store: no other admin holds the role")
+	ErrInviteUnknown  = errors.New("store: no such open invitation")
+	ErrPasskeyUnknown = errors.New("store: the admin has no such passkey")
+	ErrLastPasskey    = errors.New("store: the admin has no other passkey")
 )
 
 // AdminSummary is an admin as the command line lists them. InvitedOn is a YYYY-MM-DD day.

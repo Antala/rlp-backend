@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -37,13 +38,53 @@ func isPasskeyName(name string) bool {
 	return true
 }
 
+// passkeyRow is a passkey as the Passkeys page shows it, with the credential ID its Remove button sends.
+type passkeyRow struct {
+	Credential string
+	Name       string
+	AddedOn    string
+}
+
 func (server *Server) passkeys(response http.ResponseWriter, request *http.Request, admin store.Admin) {
 	passkeys, err := server.rows.Passkeys(request.Context(), admin.ID)
 	if err != nil {
 		server.renderFailure(response)
 		return
 	}
-	server.render(response, http.StatusOK, "passkeys", view{Title: "Your passkeys", Admin: &admin, Content: passkeys})
+	rows := make([]passkeyRow, 0, len(passkeys))
+	for _, passkey := range passkeys {
+		rows = append(rows, passkeyRow{Credential: base64.RawURLEncoding.EncodeToString(passkey.CredentialID), Name: passkey.Name, AddedOn: passkey.AddedOn})
+	}
+	server.render(response, http.StatusOK, "passkeys", view{Title: "Your passkeys", Admin: &admin, Content: rows})
+}
+
+// removePasskey sends an admin whose sign-in is no longer fresh to confirm it is them first, so that a stolen session cannot choose which of their passkeys remain.
+func (server *Server) removePasskey(response http.ResponseWriter, request *http.Request, session session) {
+	if !server.fresh(session) {
+		http.Redirect(response, request, "/admin/passkeys/confirm", http.StatusSeeOther)
+		return
+	}
+	credential, err := base64.RawURLEncoding.DecodeString(request.PostFormValue("credential"))
+	if err != nil {
+		server.renderMessage(response, http.StatusNotFound, "Not found", "You have no such passkey.")
+		return
+	}
+
+	removed := store.Audit{Admin: session.ID, Action: "passkey-remove", Target: adminTarget(session.ID), Day: server.today()}
+	err = server.rows.RemovePasskey(request.Context(), session.ID, credential, removed)
+	if errors.Is(err, store.ErrPasskeyUnknown) {
+		server.renderMessage(response, http.StatusNotFound, "Not found", "You have no such passkey.")
+		return
+	}
+	if errors.Is(err, store.ErrLastPasskey) {
+		server.renderMessage(response, http.StatusConflict, "Your only passkey", "This is your only passkey, so removing it would lock you out. Add another first.")
+		return
+	}
+	if err != nil {
+		server.renderFailure(response)
+		return
+	}
+	http.Redirect(response, request, "/admin/passkeys", http.StatusSeeOther)
 }
 
 // newPasskeyPage sends an admin whose sign-in is no longer fresh to confirm it is them first.
@@ -195,5 +236,5 @@ func (server *Server) finishConfirm(response http.ResponseWriter, request *http.
 		return
 	}
 	server.proofs.prove(session.hash, server.now())
-	writeJSON(response, http.StatusOK, map[string]string{"location": "/admin/passkeys/new"})
+	writeJSON(response, http.StatusOK, map[string]string{"location": "/admin/passkeys"})
 }

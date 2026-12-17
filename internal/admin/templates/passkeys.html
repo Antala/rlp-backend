@@ -1,12 +1,13 @@
 {{define "content"}}
 <p>Each of these passkeys signs you in. Keep one on a second device, so that losing a device does not lock you out.</p>
+{{$several := gt (len .Content) 1}}
 <table>
-<thead><tr><th scope="col">Name</th><th scope="col">Added</th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col">Added</th>{{if $several}}<th scope="col">Actions</th>{{end}}</tr></thead>
 <tbody>
-{{range .Content}}<tr><th scope="row">{{.Name}}</th><td>{{.AddedOn}}</td></tr>
+{{range .Content}}<tr><th scope="row">{{.Name}}</th><td>{{.AddedOn}}</td>{{if $several}}<td><form method="post" action="/admin/passkeys/remove" class="inline"><input type="hidden" name="credential" value="{{.Credential}}"><button type="submit" aria-label="Remove {{.Name}}">Remove</button></form></td>{{end}}</tr>
 {{end}}
 </tbody>
 </table>
 <p><a href="/admin/passkeys/new">Add a passkey</a></p>
-{{/* TODO: let an admin remove one of their own passkeys. */}}
+{{if not $several}}<p class="hint">Your only passkey cannot be removed. Add another first.</p>{{end}}
 {{end}}
