@@ -175,5 +175,12 @@ func CheckRecordingChange(stored, incoming Recording) error {
 	if incoming.RecordedOn != stored.RecordedOn {
 		return &Error{Code: CodeImmutable, Field: "recorded_on", Message: "A recording's day cannot change."}
 	}
+	// A check travels as a validation row, so a checker's withdrawal takes their correction with it.
+	if incoming.Text != stored.Text {
+		return &Error{Code: CodeImmutable, Field: "text", Message: "A recording's text cannot change; a correction is a validation."}
+	}
+	if incoming.TextStatus != stored.TextStatus {
+		return &Error{Code: CodeImmutable, Field: "text_status", Message: "A recording's text status cannot change; a check is a validation."}
+	}
 	return nil
 }

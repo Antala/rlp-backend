@@ -111,7 +111,7 @@ A `manifest.jsonl` row.
   - withdrawn: `410 speaker_withdrawn`;
   - with neither `training` nor `share`: `422 consent_refused`;
   - owned by another device: `409 owned_elsewhere`.
-- **Changes:** `speaker` and `recorded_on` are immutable (`422 immutable`). Every other field may change.
+- **Changes:** `speaker`, `recorded_on`, `text` and `text_status` are immutable (`422 immutable`). Every other field may change. `text` and `text_status` stay as the speaker saved them: a check, a correction included, is only ever a validation row, so it goes when its checker withdraws.
 
 ### `PUT /v1/validations/{recording}/{validator}`
 
@@ -122,7 +122,7 @@ A `validations.jsonl` row.
 - **Validator:** must be known (`409 speaker_unknown`), not withdrawn (`410 speaker_withdrawn`) and owned by this device.
 - A `410 speaker_withdrawn` here always means the validator has withdrawn. When the recording's speaker has withdrawn, the recording is deleted, so the answer is `409 recording_unknown`.
 - **Consent:** the validator may not be the recording's speaker, and the recording's speaker must allow `training`. Either failure gets `422 consent_refused`, which mirrors the app's `mayValidate`.
-- **Order:** the first upload sets the row's position in a snapshot.
+- **Order:** the first upload sets the row's position in a snapshot. A reader ignores the checks of a validator who has withdrawn.
 
 ## Audio
 

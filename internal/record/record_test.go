@@ -749,11 +749,21 @@ func TestRecordingChangeKeepsRecordedOn(t *testing.T) {
 	expectError(t, CheckRecordingChange(stored, incoming), CodeImmutable, "recorded_on")
 }
 
+func TestRecordingChangeKeepsTextAndStatus(t *testing.T) {
+	stored, _ := parseRecordingRow(t, recordingRow())
+	for field, value := range map[string]any{"text": "A corrected made-up sentence", "text_status": "validated"} {
+		row := recordingRow()
+		row[field] = value
+		incoming, _ := parseRecordingRow(t, row)
+
+		expectError(t, CheckRecordingChange(stored, incoming), CodeImmutable, field)
+	}
+}
+
 func TestRecordingChangeMayChangeTheRest(t *testing.T) {
 	stored, _ := parseRecordingRow(t, recordingRow())
 	row := recordingRow()
-	row["text"] = "A corrected made-up sentence"
-	row["text_status"] = "validated"
+	row["english"] = "Another made-up sentence"
 	row["duration_s"] = 3.0
 	incoming, _ := parseRecordingRow(t, row)
 

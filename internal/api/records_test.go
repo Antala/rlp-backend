@@ -182,7 +182,7 @@ func TestRecordingPutStoresThenIsUnchangedThenReplaces(t *testing.T) {
 	_, recording := f.givenSpeaker(t, token)
 
 	expectResult(t, f.putRecording(t, token, recording), "unchanged")
-	recording.Text = "A corrected made-up sentence"
+	recording.DurationSeconds = 3
 	expectResult(t, f.putRecording(t, token, recording), "stored")
 }
 

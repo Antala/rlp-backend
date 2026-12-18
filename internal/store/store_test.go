@@ -215,7 +215,7 @@ func TestPutRecordingStoresThenIsUnchangedThenReplaces(t *testing.T) {
 	result, err = store.PutRecording(context.Background(), device, recording)
 	expectResult(t, result, err, Unchanged)
 
-	recording.Text = "A corrected made-up sentence"
+	recording.DurationSeconds = 3
 	result, err = store.PutRecording(context.Background(), device, recording)
 	expectResult(t, result, err, Stored)
 }
