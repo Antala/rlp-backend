@@ -288,3 +288,24 @@ func TestWriteFailsWhenStoredAudioIsMissing(t *testing.T) {
 		t.Errorf("error = %v, want the missing blob", err)
 	}
 }
+
+func TestWriteListsASnapshotHoldingACheckOnTheCheckersWithdrawal(t *testing.T) {
+	f := newFixture(t)
+	speaker := recordtest.Speaker()
+	checker := recordtest.Speaker()
+	recording := recordtest.Recording(speaker.Speaker)
+	f.speaker(t, speaker)
+	f.speaker(t, checker)
+	f.recordingWithAudio(t, recording)
+	_, err := f.rows.PutValidation(context.Background(), f.device, recordtest.Validation(recording.ID, checker.Speaker))
+	f.must(t, err)
+	f.write(t)
+
+	f.speaker(t, recordtest.Withdrawal(checker))
+	withdrawals, err := f.rows.Withdrawals(context.Background())
+
+	f.must(t, err)
+	if len(withdrawals) != 1 || withdrawals[0].Speaker != checker.Speaker || !slices.Equal(withdrawals[0].SnapshotsHolding, []int64{1}) {
+		t.Errorf("withdrawals = %+v, want the checker's, with the snapshot holding their check", withdrawals)
+	}
+}
