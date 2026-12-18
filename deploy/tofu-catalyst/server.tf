@@ -24,13 +24,12 @@ resource "openstack_blockstorage_volume_v3" "data" {
 
 locals {
   # Docker keeps its volumes, and so the database, on the block volume, which outlives the instance.
-  # The volume is attached only once the instance is running, so wait up to 5 minutes for it.
   # TODO: confirm the data volume's name under /dev/disk/by-id with `ls -l /dev/disk/by-id` on the first apply; virtio names a disk by the first 20 characters of its volume id.
   cloud_config = {
     bootcmd = [
       <<-EOT
       device=/dev/disk/by-id/virtio-${substr(openstack_blockstorage_volume_v3.data.id, 0, 20)}
-      for attempt in $(seq 150); do [ -e "$device" ] && break; sleep 2; done
+      for attempt in $(seq 30); do [ -e "$device" ] && break; sleep 2; done
       blkid "$device" || mkfs.ext4 -L rlp-data "$device"
       mkdir -p /var/lib/docker
       mountpoint -q /var/lib/docker || mount "$device" /var/lib/docker
@@ -39,6 +38,18 @@ locals {
     mounts   = [["LABEL=rlp-data", "/var/lib/docker", "ext4", "defaults,nofail", "0", "2"]]
     packages = ["docker.io", "docker-compose-v2"]
     write_files = [
+      {
+        # Docker must never start on the boot disk, so it refuses to start until the data volume is mounted.
+        path        = "/etc/systemd/system/docker.service.d/data-volume.conf"
+        permissions = "0644"
+        content     = <<-EOT
+        [Unit]
+        RequiresMountsFor=/var/lib/docker
+
+        [Service]
+        ExecStartPre=/usr/bin/mountpoint -q /var/lib/docker
+        EOT
+      },
       {
         path        = "/opt/rlp/compose.yaml"
         permissions = "0644"
@@ -85,15 +96,19 @@ resource "openstack_compute_instance_v2" "backend" {
     delete_on_termination = false
   }
 
+  # Attach the data volume before the instance boots, so cloud-init finds it in place.
+  block_device {
+    uuid                  = openstack_blockstorage_volume_v3.data.id
+    source_type           = "volume"
+    destination_type      = "volume"
+    boot_index            = -1
+    delete_on_termination = false
+  }
+
   network {
     uuid = openstack_networking_network_v2.backend.id
   }
 
   # The subnet must exist before the instance asks it for an address.
   depends_on = [openstack_networking_subnet_v2.backend]
-}
-
-resource "openstack_compute_volume_attach_v2" "data" {
-  instance_id = openstack_compute_instance_v2.backend.id
-  volume_id   = openstack_blockstorage_volume_v3.data.id
 }

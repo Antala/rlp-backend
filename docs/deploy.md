@@ -234,7 +234,7 @@ To delete everything, first follow "Leave, or move", then run `tofu -chdir=deplo
 
 - an object storage container with versioning off, whose storage policy keeps all three copies in the instance's region rather than copying them to every region. Catalyst Cloud fixes a container's storage policy when it is created, so moving the data to another region means a new container;
 - a private network with a router to `public-net`, and a security group open on 80 and 443, and on 22 to the ranges you list;
-- one Ubuntu 24.04 instance booting from its own volume, a second block volume for Docker's data (and so the database), and a floating IP;
+- one Ubuntu 24.04 instance booting from its own volume, a second block volume for Docker's data (and so the database), and a floating IP. Docker refuses to start until that volume is mounted on `/var/lib/docker`, so the server never runs on the boot disk; if `sudo docker compose up -d` cannot reach Docker, check `findmnt /var/lib/docker`;
 - on the instance, Docker and `/opt/rlp` with `compose.yaml`, the Caddyfile and an `.env` holding everything but the two keys.
 
 It creates no credential, so the state file holds no secret. Keep it private all the same, and never commit it.
