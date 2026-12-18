@@ -23,9 +23,9 @@ internal/snapshot    write the export zip for rlp-asr
 internal/backup      daily database copies in the blob store, kept 30 days, and restore
 internal/lock        hold a file alone or shared, across processes, so that a restore has the data directory to itself
 docs/api.md          the device API contract
-docs/deploy.md       running it: compose, Kubernetes, OpenTofu; backups and restore
+docs/deploy.md       running it: compose, Kubernetes, OpenTofu on Scaleway or Catalyst Cloud; backups and restore
 compose.yaml         backend and Caddy; the dev profile adds MinIO
-deploy/              Caddyfile, kubernetes/ (Kustomize), tofu/ (Scaleway; never applied from here)
+deploy/              Caddyfile, kubernetes/ (Kustomize), tofu/ (Scaleway) and tofu-catalyst/ (Catalyst Cloud); never applied from here
 ```
 
 Verify with `make test` (vet, race tests, govulncheck, dependency licences), with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes, with `make test-app RLP_APP=<rlp-app checkout> [RLP_DOCS=<rlp-docs checkout>]` when the pack format or the pack route changes, and with `make test-s3` (Docker) when `internal/blob` changes.
