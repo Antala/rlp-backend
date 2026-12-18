@@ -1,3 +1,5 @@
+# TODO: measure whether Catalyst Cloud's S3 layer accepts a lifecycle rule, and if it does, expire backups/ after 30 days.
+# TODO: limit the EC2 keys to this container; they reach every container in the project.
 resource "openstack_objectstorage_container_v1" "data" {
   name = var.container_name
 
