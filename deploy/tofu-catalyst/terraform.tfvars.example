@@ -1,8 +1,8 @@
 # Copy to terraform.tfvars and fill in. It is kept out of git.
-# TODO: the community decides where its recordings are kept; nz-por-1 is for a test server only.
-region             = "nz-por-1"
-domain             = "test-server.refugeelanguageproject.org"
-container_name     = "rlp-test"
+# TODO: region stays unset until the community has decided where its recordings are kept.
+region             = ""
+domain             = "rlp.example.org"
+container_name     = "rlp-example"
 ssh_public_key     = "ssh-ed25519 AAAA... you@example.org"
 ssh_allowed_ranges = ["203.0.113.7/32"]
 # image            = "ghcr.io/antala/rlp-backend@sha256:..."
