@@ -60,7 +60,8 @@ The server publishes one language pack, which phones install before they join. I
 - `GET /v1/pack` and `GET /v1/pack/` are `404 not_found`. Paths in `pack.json` are relative to it, so each resolves under `/v1/pack/`.
 - The pack's address is derived from a join code's `url`, as `<url>/v1/pack/pack.json`; the join code itself does not change. A phone given a join code on Add a language installs that pack first, then redeems the code; one joining from its server settings fetches `pack.json` and refuses to redeem the code when the pack's id is another language's.
 - The answer carries no `RLP-Restore-Number`, and the server logs only a failed request's route pattern, never the path.
-- A new pack replaces the old one whole. A phone that fetches across the change gets a file that fails its `sha256` or is gone, and installs nothing; the phone does not fetch again, but says the pack was refused or the server unreachable, and the person tries again.
+- A new pack replaces the old one whole. A phone that fetches across the change gets a file that fails its `sha256` or is gone, and keeps nothing of what it fetched. An install does not fetch again, but says the pack was refused or the server unreachable, and the person tries again. An update says nothing, leaves the installed pack as it was, and is tried again at a later start.
+- A phone checks the address each installed pack came from for a new `pack.json` after each start, on a network that is not metered unless the volunteer allows mobile data. It downloads a pack with the same `id` and a different `version`, and puts it in place at the next start.
 - The pack's format is described by `rlp-docs` (`templates/language-pack.md`), read by the app's parser and checked by `rlp-backend pack check`.
 
 ## Records

@@ -31,7 +31,7 @@ deploy/              Caddyfile, kubernetes/ (Kustomize), tofu/ (Scaleway; never 
 Verify with `make test` (vet, race tests, govulncheck, dependency licences), with `make test-asr RLP_ASR=<rlp-asr checkout>` when the snapshot or export format changes, with `make test-app RLP_APP=<rlp-app checkout> [RLP_DOCS=<rlp-docs checkout>]` when the pack format or the pack route changes, and with `make test-s3` (Docker) when `internal/blob` changes.
 
 - The upload bodies are the export rows, so the export format is a contract with `rlp-app` and `rlp-asr`. A change to it or to `docs/api.md` lands in `rlp-app` on the same branch.
-- The language pack format is a contract with `rlp-app`, whose parser `internal/pack` mirrors, and `rlp-docs`, which describes it. A change to it lands in all three on the same branch, app first.
+- The language pack format is a contract with `rlp-app`, whose parser `internal/pack` mirrors, `rlp-docs`, which describes it, and `rlp-asr`, which writes a pack's `asr_models` entry (`src/rlp_asr/release.py`). A change to it lands in all four on the same branch, app first.
 - A withdrawal deletes everywhere the server holds it, in one transaction, and leaves a tombstone. Nothing re-creates a tombstoned speaker. Loosening any consent or withdrawal rule is a community decision, not a fix.
 - Logs carry the route pattern, status and duration only: never a path, a speaker id, an IP address or a user agent. Records carry days, never clock times.
 - The dashboard shows aggregates only: no recording text, no audio, and no speaker numbers except those of withdrawals. Admins are invited from the command line only, and sign in with passkeys only.
