@@ -15,7 +15,7 @@ resource "openstack_blockstorage_volume_v3" "boot" {
   image_id    = data.openstack_images_image_v2.ubuntu.id
   volume_type = "b1.sr-r3-nvme-1000"
 
-  # Choose the image once, so a newer Ubuntu release never rebuilds a running server.
+  # Choose the image once, so a newer build of it never rebuilds a running server. Move to a new image with `tofu apply -replace=openstack_blockstorage_volume_v3.boot`.
   lifecycle {
     ignore_changes = [image_id]
   }
@@ -116,4 +116,9 @@ resource "openstack_compute_instance_v2" "backend" {
 
   # The subnet must exist before the instance asks it for an address.
   depends_on = [openstack_networking_subnet_v2.backend]
+
+  # A new user_data would replace the instance and its cloud-init would empty the keys in .env, so the server is updated in place instead.
+  lifecycle {
+    ignore_changes = [user_data]
+  }
 }
