@@ -14,6 +14,11 @@ resource "openstack_blockstorage_volume_v3" "boot" {
   size        = 10
   image_id    = data.openstack_images_image_v2.ubuntu.id
   volume_type = "b1.sr-r3-nvme-1000"
+
+  # Choose the image once, so a newer Ubuntu release never rebuilds a running server.
+  lifecycle {
+    ignore_changes = [image_id]
+  }
 }
 
 resource "openstack_blockstorage_volume_v3" "data" {
