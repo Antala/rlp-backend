@@ -4,18 +4,19 @@ This guide is for whoever runs the server for a community. It assumes you can op
 
 The server holds recordings of refugees' voices. Before any phone joins a real server, the community must have agreed the provider, the region and the wording of the consent (see the stewardship and consent templates in [rlp-docs](https://github.com/Antala/rlp-docs)). TODO: the community decides the provider and region; until then, run the server for testing only, with made-up data.
 
-There are three ways to run it, all from the same container image:
+There are four ways to run it, all from the same container image:
 
 1. **Docker on one server** (recommended): the simplest to run and to understand.
 2. **Kubernetes**: if you already run a cluster.
 3. **OpenTofu on Scaleway**: creates a server, a bucket and the keys for you, and then runs path 1 on it.
+4. **OpenTofu on Catalyst Cloud**: creates a server and a container for you, and then runs path 1 on it; you make the keys yourself.
 
 ## Before you start
 
 You need:
 
 - **A domain name** you control, such as `rlp.example.org`, so phones can reach the server over HTTPS.
-- **A server** with a public IP address: Ubuntu 24.04, 1 CPU, 2 GB of memory and 20 GB of disk is plenty to start. Paths 2 and 3 provide their own.
+- **A server** with a public IP address: Ubuntu 24.04, 1 CPU, 2 GB of memory and 20 GB of disk is plenty to start. Paths 2, 3 and 4 provide their own.
 - **An S3 bucket** (recommended): audio, withdrawal markers and backups go there instead of the server's disk, so they survive the server being lost. Any S3-compatible service works, such as Scaleway Object Storage. Turn versioning **off**, so a deleted recording is really gone.
 - **Two people** who will be admins, each with a phone or laptop that supports passkeys.
 
@@ -23,7 +24,7 @@ You need:
 
 The only secrets are the bucket's access key and secret key. There are no admin passwords: admins sign in with passkeys.
 
-- Keep them in `.env` (path 1), a Kubernetes Secret (path 2) or Scaleway Secret Manager (path 3), never in git, an issue or a message.
+- Keep them in `.env` (paths 1 and 4), a Kubernetes Secret (path 2) or Scaleway Secret Manager (path 3), never in git, an issue or a message.
 - If a key leaks, make a new one at your provider, put it in place, restart the backend, and delete the old one.
 
 ### The image
@@ -226,3 +227,60 @@ This costs money every month it runs. TODO: the community decides the region, so
 7. Continue from "Reach the dashboard" in path 1.
 
 To delete everything, first follow "Leave, or move", then run `tofu -chdir=deploy/tofu destroy`.
+
+## Path 4: OpenTofu on Catalyst Cloud
+
+`deploy/tofu-catalyst` creates, in one Catalyst Cloud project:
+
+- an object storage container with versioning off, whose storage policy keeps all three copies in the instance's region rather than copying them to every region. Catalyst Cloud fixes a container's storage policy when it is created, so moving the data to another region means a new container;
+- a private network with a router to `public-net`, and a security group open on 80 and 443, and on 22 to the ranges you list;
+- one Ubuntu 24.04 instance booting from its own volume, a second block volume for Docker's data (and so the database), and a floating IP. Docker refuses to start until that volume is mounted on `/var/lib/docker`, so the server never runs on the boot disk; if `sudo docker compose up -d` cannot reach Docker, check `findmnt /var/lib/docker`;
+- on the instance, Docker and `/opt/rlp` with `compose.yaml`, the Caddyfile and an `.env` holding everything but the two keys.
+
+It creates no credential, so the state file holds no secret. Keep it private all the same, and never commit it.
+
+This costs money every month it runs. TODO: the community decides the region, so `region` has no default.
+
+How it differs from path 3:
+
+- **The bucket's keys** are an EC2 credential, which acts with your own rights over every container in the project. Run the server in a project that holds nothing else. TODO: limit the keys to the one container.
+- **Backups expire** only because the server deletes copies 30 days old. TODO: measure whether Catalyst Cloud's S3 layer accepts a lifecycle rule, and if it does, add one that expires `backups/` after 30 days.
+- **`RLP_S3_REGION`** is left empty, so the server asks the service. TODO: measure the region Catalyst Cloud's S3 layer signs with, and set it in `server.tf` and here.
+
+1. Install OpenTofu (`brew install opentofu` on a Mac) and the OpenStack CLI (`uv tool install python-openstackclient`, or `pip install python-openstackclient`).
+2. In the Catalyst Cloud dashboard, choose the region and project, then under Identity, Application Credentials, create an application credential with the role `_member_` and an expiry date a few weeks out. Put it in `~/.config/openstack/clouds.yaml`:
+
+   ```yaml
+   clouds:
+     rlp:
+       auth_type: v3applicationcredential
+       auth:
+         auth_url: https://api.nz-por-1.catalystcloud.io:5000
+         application_credential_id: <id>
+         application_credential_secret: <secret>
+       region_name: nz-por-1
+       identity_api_version: 3
+   ```
+
+   Use the region you chose in both places, and keep the file private. Then run `export OS_CLOUD=rlp`.
+3. In `deploy/tofu-catalyst`, copy `terraform.tfvars.example` to `terraform.tfvars` and fill it in. `ssh_public_key` is the contents of your public key file, such as `~/.ssh/id_ed25519.pub`. The container's name may not contain an underscore.
+4. Run:
+
+   ```sh
+   tofu -chdir=deploy/tofu-catalyst init
+   tofu -chdir=deploy/tofu-catalyst plan
+   tofu -chdir=deploy/tofu-catalyst apply
+   ```
+
+   Read the plan before you apply.
+5. Point your domain's DNS A record at the `ip_address` output. If your DNS provider can proxy traffic, turn that off for this record: Caddy needs the record to reach the server to get its certificate, and a proxy would see every request.
+6. Make the bucket's keys: `openstack ec2 credentials create`. Log in with `ssh ubuntu@<ip_address>`, put the `access` and `secret` values in `/opt/rlp/.env` as `RLP_S3_ACCESS_KEY` and `RLP_S3_SECRET_KEY` with `sudoedit /opt/rlp/.env`, and start it: `cd /opt/rlp && sudo docker compose up -d`.
+7. Continue from "Reach the dashboard" in path 1.
+
+Update the server as in path 1's "Update". A later `tofu apply` leaves the running instance as it is, even when `compose.yaml`, the Caddyfile or `image` changes: copy a changed `compose.yaml` to `/opt/rlp` or Caddyfile to `/opt/rlp/deploy` yourself, and set a new image in `.env` as that section says. Moving to a new Ubuntu image with `tofu apply -replace=openstack_blockstorage_volume_v3.boot` rebuilds the instance on a fresh boot disk, so put the two keys in `.env` again (step 6).
+
+To delete everything, first follow "Leave, or move", then:
+
+1. Empty and delete the container: `openstack container delete --recursive <container output>`. `tofu destroy` refuses to delete a container that still holds objects.
+2. Run `tofu -chdir=deploy/tofu-catalyst destroy`.
+3. Delete the EC2 credential (`openstack ec2 credentials delete <access>`) and the application credential, and remove its entry from `clouds.yaml`.

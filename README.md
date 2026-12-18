@@ -4,7 +4,7 @@ Upload server for the Refugee Language Project. Phones running [rlp-app](https:/
 
 ## Documentation
 
-- **Running the server:** [`docs/deploy.md`](docs/deploy.md), for whoever runs it for a community: Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway; updates, backups and restore.
+- **Running the server:** [`docs/deploy.md`](docs/deploy.md), for whoever runs it for a community: Docker on one server (recommended), Kubernetes, or OpenTofu on Scaleway or Catalyst Cloud; updates, backups and restore.
 - **Using the dashboard:** [`docs/dashboard-guide.md`](docs/dashboard-guide.md), for operators, data stewards, privacy officers and guardians.
 - **The device API:** [`docs/api.md`](docs/api.md), for developers of the app and the server.
 

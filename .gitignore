@@ -10,3 +10,7 @@ deploy/tofu/.terraform/
 deploy/tofu/*.tfstate
 deploy/tofu/*.tfstate.*
 deploy/tofu/*.tfvars
+deploy/tofu-catalyst/.terraform/
+deploy/tofu-catalyst/*.tfstate
+deploy/tofu-catalyst/*.tfstate.*
+deploy/tofu-catalyst/*.tfvars
