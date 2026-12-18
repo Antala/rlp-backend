@@ -277,7 +277,7 @@ How it differs from path 3:
 6. Make the bucket's keys: `openstack ec2 credentials create`. Log in with `ssh ubuntu@<ip_address>`, put the `access` and `secret` values in `/opt/rlp/.env` as `RLP_S3_ACCESS_KEY` and `RLP_S3_SECRET_KEY` with `sudoedit /opt/rlp/.env`, and start it: `cd /opt/rlp && sudo docker compose up -d`.
 7. Continue from "Reach the dashboard" in path 1.
 
-Update the server as in path 1's "Update". A later `tofu apply` leaves the running instance as it is, even when `compose.yaml`, the Caddyfile or `image` changes; copy those to `/opt/rlp` yourself.
+Update the server as in path 1's "Update". A later `tofu apply` leaves the running instance as it is, even when `compose.yaml`, the Caddyfile or `image` changes: copy a changed `compose.yaml` or Caddyfile to `/opt/rlp` yourself, and set a new image in `.env` as that section says. Moving to a new Ubuntu image with `tofu apply -replace=openstack_blockstorage_volume_v3.boot` rebuilds the instance on a fresh boot disk, so put the two keys in `.env` again (step 6).
 
 To delete everything, first follow "Leave, or move", then:
 
