@@ -99,7 +99,7 @@ A `manifest.jsonl` row.
   - `language` matches `^[a-z]{3}$` or is `und`;
   - `script` matches `^[A-Z][a-z]{3}$`;
   - `text` is at most 2,000 characters, and `english` is null or at most 500;
-  - `text_status` is `none`, `prompt`, `transcribed` or `validated`;
+  - `text_status` is `none`, `prompt` or `transcribed`, as the speaker saved it; `validated` gets `422 invalid`, as a check is only ever a validation row;
   - `mode` is `phrase`, `read`, `translate` or `free`;
   - `prompt_id` is null or matches `^[a-z0-9-]{1,64}$`;
   - `duration_s` is between 0 (exclusive) and 30.5;

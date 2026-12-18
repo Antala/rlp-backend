@@ -10,7 +10,7 @@ var (
 	languagePattern = regexp.MustCompile(`^[a-z]{3}$`)
 	scriptPattern   = regexp.MustCompile(`^[A-Z][a-z]{3}$`)
 	promptPattern   = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
-	textStatuses    = []string{"none", "prompt", "transcribed", "validated"}
+	textStatuses    = []string{"none", "prompt", "transcribed"}
 	modes           = []string{"phrase", "read", "translate", "free"}
 )
 
@@ -131,7 +131,7 @@ func checkRecordingFormat(recording Recording, pathID string, today time.Time) e
 		return err
 	}
 	if !slices.Contains(textStatuses, recording.TextStatus) {
-		return invalid("text_status", "The text status must be none, prompt, transcribed or validated.")
+		return invalid("text_status", "The text status must be none, prompt or transcribed; a check is a validation.")
 	}
 	if recording.English != nil {
 		if err := checkLength("english", *recording.English, 500); err != nil {

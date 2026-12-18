@@ -26,7 +26,7 @@ func TestOverviewCountsRecordingsAndSecondsByTextStatusVarietyAndScope(t *testin
 	givenSpeaker(t, store, device, recordtest.Withdrawal(withdrawn))
 
 	var checked record.Recording
-	for index, status := range []string{"transcribed", "transcribed", "validated"} {
+	for index, status := range []string{"transcribed", "transcribed", "prompt"} {
 		recording := recordtest.Recording(trainer.Speaker)
 		recording.TextStatus = status
 		recording.DurationSeconds = 2
@@ -58,7 +58,7 @@ func TestOverviewCountsRecordingsAndSecondsByTextStatusVarietyAndScope(t *testin
 	if overview.Speakers != 3 || overview.Withdrawn != 1 || overview.Recordings != 5 || overview.AudioStored != 1 || overview.Seconds != 12.5 {
 		t.Errorf("totals = %+v", overview)
 	}
-	expectTallies(t, "text status", overview.ByTextStatus, []Tally{{"prompt", 1, 4}, {"transcribed", 3, 6.5}, {"validated", 1, 2}})
+	expectTallies(t, "text status", overview.ByTextStatus, []Tally{{"prompt", 2, 6}, {"transcribed", 3, 6.5}})
 	expectTallies(t, "variety", overview.ByVariety, []Tally{{"eky", 1, 4}, {"kyu", 4, 8.5}})
 	expectTallies(t, "scope", overview.ByScope, []Tally{{"phrasebook", 5, 12.5}, {"share", 2, 6.5}, {"training", 4, 8.5}})
 	if !slices.Equal(overview.Checks, []Tally{{Key: "bad", Recordings: 1}}) || overview.Corrected != 1 {
