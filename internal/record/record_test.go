@@ -601,16 +601,18 @@ func TestParseRecordingEnglishIsNullOrAtMost500Characters(t *testing.T) {
 }
 
 func TestParseRecordingTextStatus(t *testing.T) {
-	for _, status := range []string{"none", "prompt", "transcribed", "validated"} {
+	for _, status := range []string{"none", "prompt", "transcribed"} {
 		row := recordingRow()
 		row["text_status"] = status
 		_, err := parseRecordingRow(t, row)
 		expectNoError(t, err)
 	}
-	row := recordingRow()
-	row["text_status"] = "checked"
-	_, err := parseRecordingRow(t, row)
-	expectError(t, err, CodeInvalid, "text_status")
+	for _, status := range []string{"checked", "validated"} {
+		row := recordingRow()
+		row["text_status"] = status
+		_, err := parseRecordingRow(t, row)
+		expectError(t, err, CodeInvalid, "text_status")
+	}
 }
 
 func TestParseRecordingMode(t *testing.T) {
@@ -749,11 +751,21 @@ func TestRecordingChangeKeepsRecordedOn(t *testing.T) {
 	expectError(t, CheckRecordingChange(stored, incoming), CodeImmutable, "recorded_on")
 }
 
+func TestRecordingChangeKeepsTextAndStatus(t *testing.T) {
+	stored, _ := parseRecordingRow(t, recordingRow())
+	for field, value := range map[string]any{"text": "A corrected made-up sentence", "text_status": "prompt"} {
+		row := recordingRow()
+		row[field] = value
+		incoming, _ := parseRecordingRow(t, row)
+
+		expectError(t, CheckRecordingChange(stored, incoming), CodeImmutable, field)
+	}
+}
+
 func TestRecordingChangeMayChangeTheRest(t *testing.T) {
 	stored, _ := parseRecordingRow(t, recordingRow())
 	row := recordingRow()
-	row["text"] = "A corrected made-up sentence"
-	row["text_status"] = "validated"
+	row["english"] = "Another made-up sentence"
 	row["duration_s"] = 3.0
 	incoming, _ := parseRecordingRow(t, row)
 

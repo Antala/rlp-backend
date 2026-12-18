@@ -28,7 +28,7 @@ go run ./cmd/rlp-backend restore 2026-12-14      # with serve stopped: restore a
 go run ./cmd/rlp-backend pack check <pack>       # check a language pack, a directory or zip, such as packs/karenni in rlp-app; needs no RLP_DATA
 ```
 
-A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
+A snapshot holds what an export would: every speaker, withdrawn ones as a withdrawn row only (except a number a privacy officer withdrew that the server never held, which has no variety or consent day to write), every recording whose audio has arrived, the checks of those recordings, and spoken consent where it has arrived. Each snapshot is recorded with the speakers it holds, checkers included, so a later withdrawal can list the snapshots still to destroy. Treat the zip as the recordings themselves.
 
 | Variable | Meaning |
 |---|---|
