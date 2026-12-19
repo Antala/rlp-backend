@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -117,7 +118,7 @@ func TestCsrfCrossOriginPostIsRefused(t *testing.T) {
 }
 
 var securityHeaders = map[string]string{
-	"Content-Security-Policy":   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+	"Content-Security-Policy":   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 	"Strict-Transport-Security": "max-age=63072000",
 	"X-Content-Type-Options":    "nosniff",
 	"Referrer-Policy":           "no-referrer",
@@ -171,5 +172,49 @@ func TestLogCarriesTheRoutePatternStatusAndDurationOfFailuresOnly(t *testing.T) 
 	}
 	if !slices.Equal(routes, []string{"POST /admin/withdrawals", "GET /admin/invite/{token}"}) {
 		t.Errorf("routes = %v", routes)
+	}
+}
+
+// connectSources returns the sources a policy allows fetch() to reach, falling back to default-src as a browser does.
+func connectSources(policy string) []string {
+	directives := map[string][]string{}
+	for directive := range strings.SplitSeq(policy, ";") {
+		fields := strings.Fields(directive)
+		if len(fields) == 0 {
+			continue
+		}
+		directives[strings.ToLower(fields[0])] = fields[1:]
+	}
+	if sources, ok := directives["connect-src"]; ok {
+		return sources
+	}
+	return directives["default-src"]
+}
+
+func TestPolicyAllowsThePasskeyRequestsOfEveryPage(t *testing.T) {
+	f := newFixture(t)
+	_, session := f.register(t, f.invite(t, RoleOperator))
+	responses := map[string]*httptest.ResponseRecorder{
+		"sign-in":         f.get(t, "/admin/sign-in", ""),
+		"invite":          f.get(t, "/admin/invite/"+f.invite(t, RoleOperator), ""),
+		"new passkey":     f.get(t, "/admin/passkeys/new", session),
+		"confirm passkey": f.get(t, "/admin/passkeys/confirm", session),
+	}
+	endpoint := regexp.MustCompile(`data-endpoint="([^"]*)"`)
+	for name, response := range responses {
+		matches := endpoint.FindAllStringSubmatch(response.Body.String(), -1)
+		if len(matches) == 0 {
+			t.Errorf("%s (%d): no passkey endpoint on the page", name, response.Code)
+			continue
+		}
+		for _, match := range matches {
+			if !strings.HasPrefix(match[1], "/") || strings.HasPrefix(match[1], "//") {
+				t.Errorf("%s: endpoint %q is not a path on this origin", name, match[1])
+			}
+		}
+		policy := response.Header().Get("Content-Security-Policy")
+		if !slices.Contains(connectSources(policy), "'self'") {
+			t.Errorf("%s: policy %q blocks fetch() to this origin", name, policy)
+		}
 	}
 }
